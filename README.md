@@ -11,8 +11,8 @@ CC, Windows'ta ekranın köşesinde duran, 2 boyutlu bir anime karakteri. Claude
 ## Neler yapar?
 - Ağzı Claude'un sesine göre açılıp kapanır.
 - Konuşurken başını, kaşını ve ellerini de oynatır.
-- "CC bir bakar mısın?" deyince Claude'u yeni sohbette açar.
-- "CC dinlenebilirsin" ya da "Artık dinlenebilirsin" deyince, süren iş yoksa Claude'u kapatır ve gizlenir.
+- "CC bir bakar mısın?" deyince Claude'u yeni sohbette açar ve sesli görüşmeyi başlatır. Görüşme düğmesi yalnız İngilizce arayüzde tanınır; istemezsen sağ tuş menüsünden kapatılır.
+- "CC dinlenebilirsin" ya da "Artık dinlenebilirsin" deyince, süren iş yoksa Claude'u kapatır ve gizlenir. İş sürüyorsa haber verir, bitmesini bekler.
 - Hep üstte durur, sürüklenir. Sağ tuşla boyu değişir, gizlenir, dinleme kapatılır.
 
 ## Kurulum
@@ -33,7 +33,9 @@ Betik, sesli çağrı için [Vosk](https://alphacephei.com/vosk/) ses tanımayı
 - CC, Claude uygulamasından çıkan sesi yalnız ağız hareketi için dinler.
 - Ne yaptığını göstermek için `%USERPROFILE%\.claude\projects` altındaki oturum dosyalarının son satırlarını okur. İçeriği saklamaz, göndermez.
 - Sen yazarken Claude'u kapatmamak için klavyeye basılıp basılmadığına bakar. Hangi tuşa bastığını saklamaz, göndermez.
-- Dinlenme komutu ("CC dinlenebilirsin" / "Artık dinlenebilirsin") Claude'u gerekirse zorla kapatır. Son 15 dakikada yazılmış ve bitmemiş bir oturum varsa ya da o an yazı yazıyorsan bekler, on dakikada olmazsa vazgeçer. Yalnız Claude Code oturumlarını görür; normal sohbette o an yazılan bir yanıtı fark etmeyip kapatabilir.
+- Sesli görüşmeyi başlatmak için Claude penceresindeki düğmeyi Windows'un erişilebilirlik arabirimiyle bulup basar. Ekran görüntüsü almaz.
+- `%LOCALAPPDATA%\CC-Dinle` içine komutun ne zaman duyulduğunu ve neyin beklendiğini yazar (`kapanma_son.txt`, `sesli_son.txt`). Söylediklerini yazmaz.
+- Dinlenme komutu ("CC dinlenebilirsin" / "Artık dinlenebilirsin") Claude'u gerekirse zorla kapatır. Son 15 dakikada yazılmış ve bitmemiş bir oturum varsa ya da o an yazı yazıyorsan bekler. En çok bir saat bekler; on dakikadan sonra, bu arada yazı yazdıysan vazgeçer. Arka plana bırakılmış komutları ve uzun süre sessiz kalan işleri göremez, onlar yarım kalabilir. Yalnız Claude Code oturumlarını görür; normal sohbette o an yazılan bir yanıtı fark etmeyip kapatabilir.
 
 ## Kaldırma
 CC'ye sağ tıkla, "Tamamen çık" de. Proje klasörünü ve `%LOCALAPPDATA%\CC-Dinle` klasörünü sil. `-AcilistaBaslat` kullandıysan şunu da çalıştır:
@@ -46,6 +48,7 @@ Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name CC
 - `ses/Pencere.cs`: pencere, hareket, sesli açma ve kapatma
 - `ses/SesKoprusu.cs`: Claude'un sesini ağız şekline çevirme
 - `ses/Kulak.cs`: iki sesli komutu tanıma
+- `ses/SesliAc.cs`: yeni sohbette sesli görüşme düğmesine basma
 - `cizim/`: çizimler; `hazirla.ps1` onları katmanlara ayırır, `ayna.ps1` kolu aynalayıp yeni hareket üretir
 
 Yeni el hareketi eklemek için `cizim/` içine 864x1152 boyutunda `jest_ad.jpg` koy ve `hazirla.ps1` çalıştır.

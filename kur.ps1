@@ -2,7 +2,7 @@
 param([switch]$SesliCagriYok, [switch]$AcilistaBaslat, [switch]$Acma)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 $k = Split-Path -Parent $MyInvocation.MyCommand.Path; $ses = Join-Path $k 'ses'; $yer = Join-Path $env:LOCALAPPDATA 'CC-Dinle'
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; if (-not (Test-Path $csc)) { throw '.NET Framework 4 derleyicisi bulunamadı.' }
+$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"; $csc = "$fw\csc.exe"; if (-not (Test-Path $csc)) { throw '.NET Framework 4 derleyicisi bulunamadı.' }
 
 if (-not $SesliCagriYok -and -not (Test-Path "$yer\model\final.mdl")) {
   $g = Join-Path $env:TEMP ('cc-kur-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $g | Out-Null
@@ -21,7 +21,7 @@ if (-not $SesliCagriYok -and -not (Test-Path "$yer\model\final.mdl")) {
 
 'Derleniyor...'
 Get-Process CC -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$ses\CC.exe" } | Stop-Process -Force; Start-Sleep -Milliseconds 500
-& $csc /nologo /platform:x64 /optimize /codepage:65001 /target:winexe /main:Pencere /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$ses\CC.exe" "$ses\Pencere.cs" "$ses\SesKoprusu.cs" "$ses\Kulak.cs"
+& $csc /nologo /platform:x64 /optimize /codepage:65001 /target:winexe /main:Pencere "/lib:$fw\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$ses\CC.exe" "$ses\Pencere.cs" "$ses\SesKoprusu.cs" "$ses\Kulak.cs" "$ses\SesliAc.cs"
 if ($LASTEXITCODE) { throw 'Derleme başarısız.' }
 if ($SesliCagriYok) { '360;99999;99999;0' | Out-File "$ses\ayar.txt" -Encoding ascii }
 if ($AcilistaBaslat) { Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name CC -Value "`"$ses\CC.exe`""; 'CC bilgisayarla birlikte açılacak.' }

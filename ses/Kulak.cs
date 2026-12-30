@@ -39,17 +39,17 @@ static class Kulak {
   // Benzer veya yarım cümleler bilerek dinlenir ki sohbet içinde geçen sözler komut sanılmasın.
   static readonly string[] SAPTIR = { "bir bakar mısın", "bakar mısın", "bir bakayım", "bir bak", "si si", "sisi", "ci ci", "cici", "dinlen", "biraz dinlen", "sen dinlen", "artık", "şimdi", "tamam", "teşekkürler",
     "dinlenebilirsiniz", "dinlenebilir", "artık dinleyebilirsin", "dinleyebilirsin", "artık gidebilirsin", "artık olabilirsin", "bir baksana", "artık dinlene biliriz", "sen dinlene bilirsin", "artık dinlenmek", "artık dinlenelim",
-    "bir bakar mısınız", "bakar mısınız", "dedi", "dedim", "deyince", "özelliği", "hala", "buraya", "lütfen", "kız", "bir kız",
+    "bir bakar mısınız", "bakar mısınız", "peki", "peki dinlene bilirsin", "hadi", "iyi", "dinlene bilir misin", "si si dinlene bilir misin", "cici dinlene bilir misin", "şu dişe bir bakar mısın", "dişe bir bakar mısın", "dedi", "dedim", "deyince", "özelliği", "hala", "buraya", "lütfen", "kız", "bir kız",
     "hocam bir bakar mısın", "hocam bir bakar mısınız", "anne bir bakar mısın", "baba bir bakar mısın", "abi bir bakar mısın", "siz bir bakar mısınız", "sen bir bakar mısın", "hepsi bir bakar mısın", "ikisi bir bakar mısın", "birisi bir bakar mısın", "mehmet bir bakar mısın", "ali bir bakar mısın", "şuna bir bakar mısın", "buna bir bakar mısın", "kapıya bir bakar mısın", "cici kız bir bakar mısın" };
 
-  // 0: komut değil, 1: çağrı, 2: dinlen
+  // 0: komut değil, 1: çağrı, 2: dinlen; 3 (yalnız "dinlenebilirsin") ve 4 (yalnız "CC") tek başına komut değildir, Ver içinde art arda gelirse birleşir
   public static int Karar(string json, out string ozet) { return Karar(json, out ozet, -9, -9); }
   public static int Karar(string json, out string ozet, double basSn, double sonSn) {
     var k = Regex.Matches(json, "\"conf\"\\s*:\\s*([0-9.]+)\\s*,\\s*\"end\"\\s*:\\s*([0-9.]+)\\s*,\\s*\"start\"\\s*:\\s*([0-9.]+)\\s*,\\s*\"word\"\\s*:\\s*\"([^\"]+)\"").Cast<Match>()
       .Select(m => new { g = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), s2 = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), b = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture), s = m.Groups[4].Value }).ToList();
     ozet = string.Join(" ", k.Select(x => x.s + ":" + x.g.ToString("0.00"))); if (k.Count == 0 || k.Count > 7) return 0;
     var ad_ = new[] { "si", "sisi", "ci", "cici" }; var govde = k.Where(x => !ad_.Contains(x.s)).ToList();
-    if (govde.Count == 0 || govde.Average(x => x.g) < .82) return 0;
+    if (govde.Count == 0) return k.Count <= 2 && k.All(x => x.g >= .6) ? 4 : 0; if (govde.Average(x => x.g) < .82) return 0;
     if (k.Any(x => x.g < (ad_.Contains(x.s) ? .32 : .74))) return 0;
     if (sonSn > basSn) {
       if (k[0].b - basSn > .85 || sonSn - k[k.Count - 1].s2 > .55) return 0;                    // komutun önünde ya da arkasında başka konuşma varsa yok say
@@ -57,7 +57,7 @@ static class Kulak {
     }
     string t = string.Join(" ", k.Select(x => x.s)).Trim();
     if (cagriCumle.Contains(t)) return 1;
-    return dinlenCumle.Contains(t) ? 2 : 0;
+    return dinlenCumle.Contains(t) ? 2 : YALIN.Contains(t) ? 3 : 0;
   }
   static string Bitir() { string s = ara + S(vosk_recognizer_final_result(tanir)); ara = ""; vosk_recognizer_reset(tanir); return s; }
   static void Besle(byte[] b) { beslenen += b.Length / 32000.0; if (vosk_recognizer_accept_waveform(tanir, b, b.Length) == 1) ara += S(vosk_recognizer_result(tanir)); }
@@ -66,12 +66,15 @@ static class Kulak {
   static double zemin = 90, beslenen, konusBasSn, sonSesSn; static readonly Queue<byte[]> once = new Queue<byte[]>(); static int sessiz, uzun; static bool konusma;
   public static volatile bool Acik = true; public static volatile string Sorun; static string ara = "";   // ara: tanımanın kendi böldüğü parçalar
   public static Action<int, string> Haber;
-  static void Ver(byte[] b) {                                   // b: 50 ms, 16 kHz, tek kanal
+  // "CC" deyip en çok iki saniye duraklayan söz de geçerlidir.
+  static long blok, basBlok, adBlok = -999;
+  static int Birlestir(int k) { bool ardarda = basBlok - adBlok <= 40; adBlok = k == 4 ? blok - 14 : -999; return k == 3 && ardarda ? 2 : k > 2 ? 0 : k; }
+  static void Ver(byte[] b) { blok++;                                   // b: 50 ms, 16 kHz, tek kanal
     double e = 0; for (int i = 0; i < b.Length; i += 2) { double v = BitConverter.ToInt16(b, i); e += v * v; } e = Math.Sqrt(e / (b.Length / 2)); bool ses = e > Math.Max(60, zemin * 2.6);
     if (!konusma) { zemin = ses ? zemin * 1.004 : zemin * .95 + e * .05; once.Enqueue(b); while (once.Count > 8) once.Dequeue(); if (!ses) { sessiz = 0; return; } if (++sessiz < 2) return;
-      konusma = true; sessiz = uzun = 0; konusBasSn = beslenen + Math.Max(0, once.Count - 2) * .05; foreach (var o in once) Besle(o); sonSesSn = beslenen; once.Clear(); return; }
+      konusma = true; basBlok = blok; sessiz = uzun = 0; konusBasSn = beslenen + Math.Max(0, once.Count - 2) * .05; foreach (var o in once) Besle(o); sonSesSn = beslenen; once.Clear(); return; }
     Besle(b); if (ses) { sessiz = 0; sonSesSn = beslenen; } else sessiz++; uzun++;
-    if (sessiz >= 14 || uzun > 160) { konusma = false; sessiz = 0; string oz; int k = Karar(Bitir(), out oz, konusBasSn, sonSesSn); if (uzun > 85) k = 0; if (Haber != null) Haber(k, oz); }
+    if (sessiz >= 14 || uzun > 160) { konusma = false; sessiz = 0; string oz; int k = Karar(Bitir(), out oz, konusBasSn, sonSesSn); if (uzun > 85) k = 0; k = Birlestir(k); if (Haber != null) Haber(k, oz); }
   }
   public static void Dosya(string f) { var b = File.ReadAllBytes(f); int d = 12; while (!(b[d]=='d'&&b[d+1]=='a'&&b[d+2]=='t'&&b[d+3]=='a')) d += 8 + BitConverter.ToInt32(b, d+4); d += 8; for (; d + 1600 <= b.Length; d += 1600) { var p = new byte[1600]; Buffer.BlockCopy(b, d, p, 0, 1600); Ver(p); } for (int i = 0; i < 20; i++) Ver(new byte[1600]); }
 
