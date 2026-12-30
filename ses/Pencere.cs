@@ -56,35 +56,42 @@ class Pencere : Form {
   static readonly string Klasor = Path.GetFullPath(Path.Combine(Dizin, "..", "..", ".."));
   static int ClaudePid() { try { return Program.ClaudeKoku(); } catch { return 0; } }
   static void Komut(int k, string oz) {
-    if (k == 0 || SAN - claudeSesi < 1.5) return;                       // Claude konuşurken duyulan söz komut değildir
+    if (k == 0 || SAN - claudeSesi < 1.15) return;                      // Claude konuşurken duyulan söz komut değildir
     if (k == 1) { if (SAN - cagriAn < 6) return; cagriAn = SAN; kapanacak = false; elleGizli = false; sonKomut = "cagri"; claudeVar = true; new Thread(ClaudeAc) { IsBackground = true }.Start(); }
-    else if (ClaudePid() != 0) { istekAn = SAN; kapanacak = true; sonKomut = "dinlen"; }
+    else { istekAn = SAN; cagriAn = -99; gosterAn = -99; kapanacak = true; sonKomut = "dinlen"; }
   }
   // Claude kapalıysa önce uygulamayı açar, hazır olunca yeni sohbeti ister.
   // Bağlantıya klasör konmaz: Claude yalnız bağlantıyla gelen klasör için izin soruyor.
   const string Baglanti = "claude://code/new";
   static void ClaudeAc() { try { if (ClaudePid() == 0) { Process.Start("explorer.exe", "shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude"); double b = SAN; while (SAN - b < 40 && ClaudePid() == 0) Thread.Sleep(700); cagriAn = SAN; Thread.Sleep(5000); }
       Process.Start(new ProcessStartInfo(Baglanti) { UseShellExecute = true }); } catch (Exception h) { try { File.WriteAllText(Path.Combine(Dizin, "hata_acma.txt"), h.ToString()); } catch { } } }
-  // Son bir saatte yazılmış bütün oturumlara bakar: son satırı "bitti" olmayan varsa iş sürüyordur.
-  static string SurenIs() { try { string kok = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
-      foreach (var f in new DirectoryInfo(kok).GetFiles("*.jsonl", SearchOption.AllDirectories)) { double sn = (DateTime.UtcNow - f.LastWriteTimeUtc).TotalSeconds; if (sn > 3600) continue; if (f.FullName.IndexOf("\\subagents\\", StringComparison.OrdinalIgnoreCase) >= 0) { if (sn < 60) return f.Name + " yardımcı ajan çalışıyor"; continue; } if (sn < 15) return f.Name + " az önce yazdı"; if (SonHal(f.FullName) != "bos") return f.Name + " bitmemiş"; } return null; } catch (Exception h) { return "bakılamadı: " + h.Message; } }
+  // Son on beş dakikada yazılmış oturumlara bakar: son satırı "bitti" olmayan varsa iş sürüyordur. Uzun bir komut dakikalarca satır yazmaz.
+  // Yardımcı ajan kaydı bitince "bitti" yazmadığı için ona yalnız üç dakika bakılır.
+  static string SurenIs() { try { string kok = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects"); if (!Directory.Exists(kok)) return null;
+      foreach (var f in new DirectoryInfo(kok).GetFiles("*.jsonl", SearchOption.AllDirectories)) { double sn = (DateTime.UtcNow - f.LastWriteTimeUtc).TotalSeconds; if (sn > 900) continue; if (f.FullName.IndexOf("\\subagents\\", StringComparison.OrdinalIgnoreCase) >= 0) { if (sn < 180 && SonHal(f.FullName) != "bos") return f.Name + " yardımcı ajan çalışıyor"; continue; } if (SonHal(f.FullName) != "bos") return f.Name + " bitmemiş"; } return null; } catch (Exception h) { return "bakılamadı: " + h.Message; } }
   static string SonHal(string dosya) { using (var f = new FileStream(dosya, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { long n = Math.Min(f.Length, 262144); f.Seek(-n, SeekOrigin.End); var b = new byte[n]; int o = 0, r; while (o < n && (r = f.Read(b, o, (int)n - o)) > 0) o += r;
-      foreach (var s in Encoding.UTF8.GetString(b, 0, o).Split('\n').Reverse()) { bool as_ = s.Contains("\"type\":\"assistant\""), us = s.Contains("\"type\":\"user\""); if (!as_ && !us) continue; return as_ ? (s.Contains("\"stop_reason\":\"end_turn\"") || s.Contains("\"stop_reason\":\"stop_sequence\"") ? "bos" : "calis") : s.Contains("[Request interrupted") ? "bos" : "dusun"; } return "bos"; } }
-  [StructLayout(LayoutKind.Sequential)] struct GIRDI { public uint Boy, Zaman; } [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref GIRDI g);
-  static double Bosta() { var g = new GIRDI { Boy = 8 }; return GetLastInputInfo(ref g) ? unchecked((uint)Environment.TickCount - g.Zaman) / 1000.0 : 0; }
+      foreach (var s in Encoding.UTF8.GetString(b, 0, o).Split('\n').Reverse()) { bool as_ = s.Contains("\"type\":\"assistant\""), us = s.Contains("\"type\":\"user\""); if (!as_ && !us) continue; if (s.Contains("\"isApiErrorMessage\":true")) return "bos"; return as_ ? (s.Contains("\"stop_reason\":\"end_turn\"") || s.Contains("\"stop_reason\":\"stop_sequence\"") ? "bos" : "calis") : s.Contains("[Request interrupted") ? "bos" : "dusun"; } return "bos"; } }
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int v);
+  static double sonTusAn = -99; static readonly int[] TUSLAR = Enumerable.Range(0x30, 0x2B).Concat(Enumerable.Range(0x60, 0x10)).Concat(Enumerable.Range(0xBA, 0x26)).Concat(new[] { 0x08, 0x09, 0x0D, 0x20, 0x25, 0x26, 0x27, 0x28, 0x2E }).ToArray();
+  static void TusBak() { foreach (var t in TUSLAR) if ((GetAsyncKeyState(t) & 0x8001) != 0) sonTusAn = SAN; }
+  static double Bosta() { TusBak(); return SAN - sonTusAn; }                                                   // fare oynamasını saymaz, yalnız klavye yazımına bakar
   // Yalnız Claude masaüstü uygulamasının kökü ve onun altındaki claude süreçleri
   static List<int> Agac(out int kok) { kok = ClaudePid(); var l = new List<int>(); if (kok == 0) return l; var ust = new Dictionary<int, int>(); string yol = "";
     using (var s = new System.Management.ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, ExecutablePath FROM Win32_Process WHERE Name='claude.exe'")) foreach (System.Management.ManagementObject o in s.Get()) { int p = Convert.ToInt32(o["ProcessId"]); ust[p] = Convert.ToInt32(o["ParentProcessId"]); if (p == kok) yol = o["ExecutablePath"] as string ?? ""; }
-    if (yol.IndexOf("\\WindowsApps\\Claude_", StringComparison.OrdinalIgnoreCase) < 0) { kok = 0; return l; }
+    if (yol.IndexOf("\\WindowsApps\\Claude_", StringComparison.OrdinalIgnoreCase) < 0 && yol.IndexOf("\\AnthropicClaude\\", StringComparison.OrdinalIgnoreCase) < 0) { kok = 0; return l; }
     bool ek = true; l.Add(kok); while (ek) { ek = false; foreach (var p in ust) if (!l.Contains(p.Key) && l.Contains(p.Value)) { l.Add(p.Key); ek = true; } } return l; }
   static double istekAn;
-  static void Kapatici() { while (true) { Thread.Sleep(1000); try {
-        if (!kapanacak) continue; if (SAN - istekAn > 600 || !Kulak.Acik) { kapanacak = false; continue; }      // on dakika içinde olmadıysa vazgeç
-        if (SAN - claudeSesi < 3 || Bosta() < 4 || SurenIs() != null) continue;                                       // konuşma, yazma ya da iş sürüyorsa bekle
-        int kok; var l = Agac(out kok); if (kok == 0) { kapanacak = false; continue; }
-        var p0 = Process.GetProcessById(kok); p0.CloseMainWindow(); bool cikti = p0.WaitForExit(3000); if (!kapanacak) continue;   // bu arada çağrıldıysa dokunma
-        kapanacak = false; if (!cikti) p0.Kill(); Thread.Sleep(2500); foreach (var x in l) if (x != kok) try { var q = Process.GetProcessById(x); if (q.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase)) q.Kill(); } catch { }
-        if (SAN - cagriAn > 8) { cagriAn = -99; claudeVar = false; } } catch { kapanacak = false; } } }
+  static void Kapatici() { while (true) { Thread.Sleep(kapanacak ? 150 : 250); try {
+        TusBak(); if (!kapanacak) continue; if (SAN - istekAn > 600 || !Kulak.Acik) { kapanacak = false; continue; }  // on dakika içinde olmadıysa vazgeç
+        if (SAN - istekAn < .65) continue;                                                                             // baş sallama hareketi görünsün
+        int kok; var l = Agac(out kok);
+        if (kok == 0) { kapanacak = false; cagriAn = -99; gosterAn = -99; elleGizli = true; claudeVar = false; continue; }
+        if (SAN - claudeSesi < 1.5 || Bosta() < 2.5 || SurenIs() != null) continue;                                   // konuşma, klavye ya da iş sürüyorsa bekle
+        if (!kapanacak) continue;
+        kapanacak = false; cagriAn = -99; gosterAn = -99; elleGizli = true; claudeVar = false;                        // önce CC dinlenmeye çekilir
+        try { var p0 = Process.GetProcessById(kok); p0.CloseMainWindow(); if (!p0.WaitForExit(3000)) p0.Kill(); } catch { }
+        Thread.Sleep(400); foreach (var x in l) if (x != kok) try { var q = Process.GetProcessById(x); if (q.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase)) q.Kill(); } catch { }
+      } catch { kapanacak = false; } } }
   static void Kuru(string f) { int kok; var l = Agac(out kok); File.WriteAllText(f, "kok " + kok + ", agac " + l.Count + " surec, kullanici bosta " + Bosta().ToString("0") + " sn, suren is: " + (SurenIs() ?? "yok") + "\r\nklasor " + Klasor + "\r\nbaglanti " + Baglanti); }
 
   // Bir çizimi pencere boyuna indirir. pay > 0 ise kenarları yumuşatır.

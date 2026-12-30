@@ -12,7 +12,7 @@ CC, Windows'ta ekranın köşesinde duran, 2 boyutlu bir anime karakteri. Claude
 - Ağzı Claude'un sesine göre açılıp kapanır.
 - Konuşurken başını, kaşını ve ellerini de oynatır.
 - "CC bir bakar mısın?" deyince Claude'u yeni sohbette açar.
-- "Artık dinlenebilirsin" deyince, süren iş yoksa Claude'u kapatır.
+- "CC dinlenebilirsin" ya da "Artık dinlenebilirsin" deyince, süren iş yoksa Claude'u kapatır ve gizlenir.
 - Hep üstte durur, sürüklenir. Sağ tuşla boyu değişir, gizlenir, dinleme kapatılır.
 
 ## Kurulum
@@ -32,7 +32,8 @@ Betik, sesli çağrı için [Vosk](https://alphacephei.com/vosk/) ses tanımayı
 - Mikrofon sesi bilgisayardan çıkmaz ve kaydedilmez. Tanıma internetsiz çalışır.
 - CC, Claude uygulamasından çıkan sesi yalnız ağız hareketi için dinler.
 - Ne yaptığını göstermek için `%USERPROFILE%\.claude\projects` altındaki oturum dosyalarının son satırlarını okur. İçeriği saklamaz, göndermez.
-- "Artık dinlenebilirsin" Claude'u gerekirse zorla kapatır. Son 15 saniyede yazılmış ya da bitmemiş oturum varsa bekler, on dakikada olmazsa vazgeçer. Yalnız Claude Code oturumlarını görür; normal sohbette o an yazılan bir yanıtı fark etmeyip kapatabilir.
+- Sen yazarken Claude'u kapatmamak için klavyeye basılıp basılmadığına bakar. Hangi tuşa bastığını saklamaz, göndermez.
+- Dinlenme komutu ("CC dinlenebilirsin" / "Artık dinlenebilirsin") Claude'u gerekirse zorla kapatır. Son 15 dakikada yazılmış ve bitmemiş bir oturum varsa ya da o an yazı yazıyorsan bekler, on dakikada olmazsa vazgeçer. Yalnız Claude Code oturumlarını görür; normal sohbette o an yazılan bir yanıtı fark etmeyip kapatabilir.
 
 ## Kaldırma
 CC'ye sağ tıkla, "Tamamen çık" de. Proje klasörünü ve `%LOCALAPPDATA%\CC-Dinle` klasörünü sil. `-AcilistaBaslat` kullandıysan şunu da çalıştır:
