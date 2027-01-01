@@ -70,7 +70,7 @@ static class Program {
     double sev = yeni < .0015 ? 0 : Math.Max(0, Math.Min(1, (yeni / tepe - .035) / .5)); guc = (float)(guc * .7 + .3 * Math.Max(.35, Math.Min(1, e / (tepe * .55))));
     if (e < Math.Max(.0015, tepe * .09)) y = "k"; else if (gecis > PENCERE * .28) y = "i"; else { Formant(t); y = Sec(); if (e < tepe * .22 && y == "a") y = "e"; }
     if (y == aday) adaySay++; else { aday = y; adaySay = 1; } if (adaySay >= 3 || (sekil == "k" && adaySay >= 2) || (y == "k" && e < .0015)) { sekil = y; if (y != "k") sesliAn++; }
-    double en = sekil == "a" ? 1 : sekil == "e" ? .8 : sekil == "o" ? .88 : sekil == "u" ? .55 : .55, h = sev <= 0 ? 0 : en * Math.Pow(sev, .6), tahmin = h + (h - onceAcik) * .8; onceAcik = h; acik = (float)Math.Max(0, Math.Min(1, tahmin));
+    double en = sekil == "a" ? 1 : sekil == "e" ? .8 : sekil == "o" ? .88 : sekil == "u" ? .75 : .55, h = sev <= 0 ? 0 : en * Math.Pow(sev, .6), tahmin = h + (h - onceAcik) * .8; onceAcik = h; acik = (float)Math.Max(0, Math.Min(1, tahmin));
   }
   static string Sec() { double en = 1e9; string y = "e"; foreach (var u in UNLU) { double a = Math.Log(sonF1 / (double)u[1]), b = Math.Log(sonF2 / (double)u[2]), d = a*a*1.3 + b*b; if (d < en) { en = d; y = (string)u[0]; } } return y; }
   static void Formant(List<double> t) {

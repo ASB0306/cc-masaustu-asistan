@@ -10,7 +10,8 @@ CC, Windows'ta ekranın köşesinde duran, 2 boyutlu bir anime karakteri. Claude
 
 ## Neler yapar?
 - Ağzı Claude'un sesine göre açılıp kapanır.
-- Konuşurken başını, kaşını ve ellerini de oynatır.
+- Konuşurken başını, kaşını ve ellerini de oynatır; avucunu açar, parmağıyla işaret eder, arada bir kalp yapar.
+- Saçı başıyla birlikte doğal biçimde sarkıp salınır.
 - "CC bir bakar mısın?" deyince Claude'u yeni sohbette açar ve sesli görüşmeyi başlatır. Görüşme düğmesi yalnız İngilizce arayüzde tanınır; istemezsen sağ tuş menüsünden kapatılır.
 - "CC dinlenebilirsin" ya da "Artık dinlenebilirsin" deyince, süren iş yoksa Claude'u kapatır ve gizlenir. İş sürüyorsa haber verir, bitmesini bekler.
 - Hep üstte durur, sürüklenir. Sağ tuşla boyu değişir, gizlenir, dinleme kapatılır.
@@ -49,9 +50,9 @@ Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name CC
 - `ses/SesKoprusu.cs`: Claude'un sesini ağız şekline çevirme
 - `ses/Kulak.cs`: iki sesli komutu tanıma
 - `ses/SesliAc.cs`: yeni sohbette sesli görüşme düğmesine basma
-- `cizim/`: çizimler; `hazirla.ps1` onları katmanlara ayırır, `ayna.ps1` kolu aynalayıp yeni hareket üretir
+- `cizim/`: çizimler; `hazirla.ps1` onları katmanlara ayırır, `ayna.ps1` kolu aynalayıp öteki elin hareketlerini üretir
 
-Yeni el hareketi eklemek için `cizim/` içine 864x1152 boyutunda `jest_ad.jpg` koy ve `hazirla.ps1` çalıştır.
+Yeni el hareketi eklemek için `cizim/` içine 864x1152 boyutunda `jest_ad.jpg` koy ve `hazirla.ps1` çalıştır. Kolun akıcı kalkması için aynı adla ara duruşlar da ekleyebilirsin: `ara1_ad.jpg` (az kalkmış), `ara_ad.jpg` (yarıda), `ara3_ad.jpg` (bitmek üzere). Baş ve gövde `temel_1.jpg` ile aynı yerde olmalı.
 
 ## Lisans
 Kod MIT lisanslıdır, `LICENSE` dosyasına bak. Çizimler yapay zekayla (Google Gemini) üretildi, sonra kodla düzenlendi. Vosk ve Türkçe modeli bu depoda yer almaz; ikisi de Apache 2.0 lisanslıdır.

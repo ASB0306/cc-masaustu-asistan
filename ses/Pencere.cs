@@ -1,4 +1,4 @@
-// CC: köşede hep üstte duran saydam avatar penceresi. Tarayıcı kullanmaz, resimleri kendisi birleştirir.
+﻿// CC: köşede hep üstte duran saydam avatar penceresi. Tarayıcı kullanmaz, resimleri kendisi birleştirir.
 // Sol tuşla sürüklenir, sağ tuşla menü açılır. Claude kapalıyken gizlenir.
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging;
 using System.Globalization; using System.IO; using System.Linq; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions; using System.Threading; using System.Windows.Forms;
@@ -25,10 +25,19 @@ class Pencere : Form {
   static volatile string durum = "bos"; static volatile string yeniMimik; static volatile bool claudeVar = true; string mimik = "sakin", oncekiDurum = "bos";
 
   // Duruşlar ve ağırlıkları; cizim/katman içinde jest_*.png varsa konuşurken kullanılır.
-  Dictionary<string, double> ham = new Dictionary<string, double>(); Dictionary<string, byte[]> ortu = new Dictionary<string, byte[]>(); Dictionary<string, double> poz = new Dictionary<string, double> { {"yaziyor",0}, {"dusunuyor",0} }; string[] jestler; string jest, sonJest; double jestAn, konusBas = -1;
+  Dictionary<string, double> ham = new Dictionary<string, double>(); Dictionary<string, byte[]> ortu = new Dictionary<string, byte[]>(); Dictionary<string, double> poz = new Dictionary<string, double> { {"yaziyor",0}, {"dusunuyor",0} }; string[] jestler; string jest, sonJest; double kalpAn = -60, jestAn, konusBas = -1;
   // Yaylar: 0 baş eğimi (derece), 1 baş yana, 2 baş aşağı (sallama), 3 gövde eğimi (derece), 4 saç ucu salınımı, 5 kaş
   double[] yp = new double[6], yv = new double[6], yh = new double[6]; static readonly double[] SERT = { 30, 26, 75, 11, 42, 170 }, SONUM = { .95, 1, .8, 1, .32, 1 };
-  double hizli, yavas, vurguAn, hedefAn, kasAn, oncekiHiz, bakYaz, bakDus; string bakis; byte[] govde, kafa, onk;
+  double hizli, yavas, vurguAn, hedefAn, kasAn, oncekiHiz, bakYaz, bakDus; string bakis; byte[] govde, kafa, onk, arkaS;
+  // Hız: katmanlar yalnız değişince yeniden boyanır; birleştirme boş yerleri atlar.
+  struct Is { public Resim R; public int K, Ty, Fy; public bool Kirp; } List<Is> isler = new List<Is>(), onceIs = new List<Is>(); string govdeAd, tabanAd; byte[] taban; double onkElde = -1;
+  int[] gI, kI, oI, aI, gSol, gSag, sSol, sSag; const int PAYG = 30, PAYS = 80;
+  // Kol hareketinin yolu: her hareket önce yarı kalkmış ara duruştan geçer. yol 0: kollar aşağıda, son adım: hareketin kendisi
+  string yolAd; double yol; /* ara kareler üst üste bindirilmez: saydam geçiş eli çift gösteriyordu */ const double ADIM = .065; readonly Dictionary<string, byte[]> temiz = new Dictionary<string, byte[]>();
+  readonly Dictionary<string, string[]> yollar = new Dictionary<string, string[]>();
+  string[] Yol(string k) { string[] y; if (yollar.TryGetValue(k, out y)) return y; string t = k == "jest_isaret" ? "avuc" : k.Replace("jest_", ""); return yollar[k] = new[] { "ara1_" + t, "ara_" + t, "ara3_" + t }.Where(p => File.Exists(Path.Combine(Dizin, "..", "cizim", "katman", p + ".png"))).Concat(new[] { k }).ToArray(); }
+  // Saç: kökü başı izler, boyu aşağı sarkar, ortası ve ucu gecikerek gelir. İki yanın hızı biraz farklıdır.
+  readonly double[] sx = new double[4], sv = new double[4]; static readonly double[] SSERT = { 120, 78, 134, 88 }, SSON = { .42, .36, .44, .38 }; double sKok; bool onEl; const int AG = 12; double[] agX, agY; int agW, agH;
 
   protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x80 | 0x8 | 0x08000000; return p; } }
   protected override bool ShowWithoutActivation { get { return true; } }
@@ -132,29 +141,39 @@ class Pencere : Form {
           for (int j = 0; j < kh; j++) for (int i = 0; i < kw; i++) b[(j * kw + i) * 4 + 3] = (byte)(b[(j * kw + i) * 4 + 3] * Kenar(Math.Min(i, kw - 1 - i), pay) * Kenar(Math.Min(j, kh - 1 - j), pay)); Marshal.Copy(b, 0, d.Scan0, b.Length); par.UnlockBits(d); }
         int X = (int)Math.Floor(x * olcek), Y = (int)Math.Floor((y - UST) * olcek), X2 = (int)Math.Ceiling((x + w) * olcek), Y2 = (int)Math.Ceiling((y + h - UST) * olcek);
         using (var son = new Bitmap(X2 - X, Y2 - Y, PixelFormat.Format32bppPArgb)) {
-          using (var g = Graphics.FromImage(son)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(par, new RectangleF((float)(x * olcek - X), (float)((y - UST) * olcek - Y), (float)(w * olcek), (float)(h * olcek)), new RectangleF(0, 0, kw, kh), GraphicsUnit.Pixel); }
+          using (var g = Graphics.FromImage(son)) { g.InterpolationMode = ad.StartsWith("n_") || ad.StartsWith("on_") ? InterpolationMode.HighQualityBilinear : InterpolationMode.HighQualityBicubic; /* keskin küçültme, ağız ve ön el katmanının kenarında açık renkli bir çizgi bırakıyordu */ g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(par, new RectangleF((float)(x * olcek - X), (float)((y - UST) * olcek - Y), (float)(w * olcek), (float)(h * olcek)), new RectangleF(0, 0, kw, kh), GraphicsUnit.Pixel); }
           var d = son.LockBits(new Rectangle(0, 0, son.Width, son.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb); var r = new Resim { X = X, Y = Y, W = son.Width, H = son.Height, P = new byte[son.Width * son.Height * 4] }; Marshal.Copy(d.Scan0, r.P, 0, r.P.Length); son.UnlockBits(d); return r; } } } }
   static double Kenar(int u, int pay) { double t = Math.Min(1, (u + .5) / pay); return t * t * (3 - 2 * t); }
 
   void Boyutla(int boy) {
     H = boy; olcek = boy / (double)TAM; W = (int)Math.Round(GEN * olcek); if (dc != IntPtr.Zero) { SelectObject(dc, eski); DeleteObject(bmp); DeleteDC(dc); }
-    dc = CreateCompatibleDC(IntPtr.Zero); var b = new BMI { Boy = 40, En = W, Yuk = -H, Duz = 1, Bit = 32 }; bmp = CreateDIBSection(dc, ref b, 0, out bit, IntPtr.Zero, 0); eski = SelectObject(dc, bmp); govde = new byte[W * H * 4]; kafa = new byte[W * H * 4]; onk = new byte[W * H * 4]; a = govde; c = new byte[W * H * 4];
-    R.Clear(); jestler = Directory.GetFiles(Path.Combine(Dizin, "..", "cizim", "katman"), "jest_*.png").Select(p => Path.GetFileNameWithoutExtension(p)).ToArray(); foreach (var p in jestler) { if (!poz.ContainsKey(p)) poz[p] = 0; R["n_" + p] = Yukle("n_" + p, 378, 388, 108, 66, null, 0); }
+    dc = CreateCompatibleDC(IntPtr.Zero); var b = new BMI { Boy = 40, En = W, Yuk = -H, Duz = 1, Bit = 32 }; bmp = CreateDIBSection(dc, ref b, 0, out bit, IntPtr.Zero, 0); eski = SelectObject(dc, bmp); govde = new byte[W * H * 4]; kafa = new byte[W * H * 4]; onk = new byte[W * H * 4]; arkaS = Tam(Yukle("arka", 150, 60, 560, 800, null, 0)).P; agW = GEN / AG + 2; agH = TAM / AG + 2; agX = new double[agW * agH]; agY = new double[agW * agH]; a = govde; c = new byte[W * H * 4]; taban = new byte[W * H * 4]; gI = new int[W * H]; kI = new int[W * H]; oI = new int[W * H]; aI = new int[W * H]; Buffer.BlockCopy(arkaS, 0, aI, 0, arkaS.Length); gSol = new int[H]; gSag = new int[H]; sSol = new int[H]; sSag = new int[H];
+    R.Clear(); onceIs.Clear(); govdeAd = tabanAd = null; onkElde = -1; temiz.Clear(); yollar.Clear(); jestler = Directory.GetFiles(Path.Combine(Dizin, "..", "cizim", "katman"), "jest_*.png").Select(p => Path.GetFileNameWithoutExtension(p)).ToArray(); foreach (var p in jestler) { if (!poz.ContainsKey(p)) poz[p] = 0; R["n_" + p] = Yukle("n_" + p, 378, 388, 108, 66, null, 0); }
     foreach (var p in new[] { "temel_1", "yaziyor", "dusunuyor" }.Concat(jestler)) R[p] = Tam(Yukle(p, 0, 0, GEN, 1152, null, 0));
     R["bas"] = Yukle("bas", 200, 60, 460, 680, null, 0); R["kas"] = Yukle("kas", 200, 60, 460, 680, null, 0); foreach (var p in new[] { "dusunuyor" }.Concat(jestler)) if (File.Exists(Path.Combine(Dizin, "..", "cizim", "katman", "on_" + p + ".png"))) R["on_" + p] = Yukle("on_" + p, 200, 60, 460, 680, null, 0);
     ortu.Clear(); foreach (var p in new[] { "yaziyor", "dusunuyor" }.Concat(jestler)) ortu[p] = Ortu(R[p].P, R["temel_1"].P);
+    // Karışımda gövde titremesin: her duruşta yalnız kolların değiştiği yer alınır, gerisi temel duruştur
+    foreach (var p in new[] { "dusunuyor" }.Concat(jestler).SelectMany(x => Yol(x)).Distinct()) { if (!File.Exists(Path.Combine(Dizin, "..", "cizim", "katman", p + ".png"))) continue; var q = R.ContainsKey(p) ? R[p].P : Tam(Yukle(p, 0, 0, GEN, 1152, null, 0)).P; var o = Ortu(q, R["temel_1"].P); var y = (byte[])R["temel_1"].P.Clone(); for (int i = 0; i < o.Length; i++) if (o[i] > 0) for (int k = 0; k < 4; k++) y[i*4+k] = (byte)(y[i*4+k] + (q[i*4+k] - y[i*4+k]) * o[i] / 255); temiz[p] = y; }
     foreach (var p in new[] { "mutlu", "saskin", "uzgun", "dusunuyor", "yaziyor" }) R["y_" + p] = Yukle("y_" + p, 312, 230, 244, 226, null, 14);
     R["goz0"] = Yukle("y_kapali", 326, 286, 104, 74, new RectangleF(14, 56, 104, 74), 10); R["goz1"] = Yukle("y_kapali", 440, 286, 104, 74, new RectangleF(128, 56, 104, 74), 10);
     foreach (var p in new[] { "temel_1", "yaziyor", "dusunuyor", "mutlu", "saskin", "uzgun" }) R["n_" + p] = Yukle("n_" + p, 378, 388, 108, 66, null, 0); foreach (var p in new[] { "temel_1", "yaziyor", "dusunuyor", "uzgun" }) R["k_" + p] = Yukle("k_" + p, 378, 388, 108, 66, null, 0);
     // ağız önce daralır; genişlikler eşitken a çizimi o çizimine döner, üst üste iki ağız görünmez
     for (int i = 0; i <= 16; i++) for (int j = 0; j <= 10; j++) { double h = .14 + .86 * i / 16, w = 56 - 2 * j; if (j <= 5) R["a" + i + "_" + j] = Yukle("m_a", 432 - 54 * w / 56, 410 - 22 * h, 108 * w / 56, 66 * h, null, 0); if (j >= 4) R["o" + i + "_" + j] = Yukle("m_o", 432 - 54 * w / 36, 410 - 22 * h, 108 * w / 36, 66 * h, null, 0); }
+    // o ağzı u genişliğine daralır (11-20); 13-15 arasında eni ve açıklığı eşit iki çizim birbirine karışarak geçer
+    for (int i = 0; i <= 16; i++) for (int j = 11; j <= 20; j++) { double h = .14 + .86 * i / 16, w = 36 - (36 - UEN) * (j - 10) / 10.0; if (j < 17) R["o" + i + "_" + j] = Yukle("m_o", 432 - 54 * w / 36, 410 - 22 * h, 108 * w / 36, 66 * h, null, 0); if (j > 12) { double hu = h * (1.42 - .3 * Math.Max(0, j - 15) / 5.0); R["u" + i + "_" + j] = Yukle("m_u", 432 - 54 * w / UEN, 410 - 22 * hu, 108 * w / UEN, 66 * hu, null, 0); } }
+    { var t = (int[])aI.Clone(); var r = R["bas"]; for (int j = 0; j < r.H; j++) for (int i = 0; i < r.W; i++) { int hx = r.X + i, hy = r.Y + j; if (hx >= 0 && hx < W && hy >= 0 && hy < H && r.P[(j * r.W + i) * 4 + 3] > 0) t[hy * W + hx] = -1; } Kapla(t, sSol, sSag, PAYS); }
     el = new[] { 222, 302, 478, 562 }.Select((x, i) => Yukle("yaziyor", x, 962, i % 3 == 0 ? 88 : 92, 136, new RectangleF(x, 962, i % 3 == 0 ? 88 : 92, 136), 16)).ToArray();
   }
-  Resim Tam(Resim r) { var y = new Resim { W = W, H = H, P = new byte[W * H * 4] }; for (int j = 0; j < H; j++) { int sj = j - r.Y; if (sj >= 0 && sj < r.H) Buffer.BlockCopy(r.P, sj * r.W * 4, y.P, j * W * 4, Math.Min(W, r.W) * 4); } return y; }
+  Resim Tam(Resim r) { var y = new Resim { W = W, H = H, P = new byte[W * H * 4] }; for (int j = 0; j < H; j++) { int sj = j - r.Y; if (sj >= 0 && sj < r.H) Buffer.BlockCopy(r.P, sj * r.W * 4, y.P, (j * W + r.X) * 4, Math.Min(W - r.X, r.W) * 4); } return y; }
 
+  const double UEN = 26;   // u çizimindeki ağız eni (piksel)
   bool kirp;   // açıkken yalnız başın olduğu yere çizer
-  void Bas(Resim r, double alfa, double dy) {
-    int k = (int)(Math.Max(0, Math.Min(1, alfa)) * 256); if (k < 3) return; int ty = (int)Math.Floor(dy), fy = (int)((dy - ty) * 256);
+  void Bas(Resim r, double alfa, double dy) { int k = (int)(Math.Max(0, Math.Min(1, alfa)) * 256); if (k < 3) return; int ty = (int)Math.Floor(dy); Bas(r, k, ty, (int)((dy - ty) * 256)); }
+  void Ekle(Resim r, double alfa, double dy) { int k = (int)(Math.Max(0, Math.Min(1, alfa)) * 256); if (k < 3) return; int ty = (int)Math.Floor(dy); isler.Add(new Is { R = r, K = k, Ty = ty, Fy = (int)((dy - ty) * 256), Kirp = kirp }); }
+  // Her satırda dolu yerin başı ve sonu, çevresine pay bırakılarak
+  void Kapla(int[] p, int[] sol, int[] sag, int pay) { int n = (int)Math.Ceiling(pay * olcek); var l = new int[H]; var r = new int[H]; for (int j = 0; j < H; j++) { int b = j * W, x = 0, y = W - 1; while (x < W && (p[b + x] & -16777216) == 0) x++; while (y >= x && (p[b + y] & -16777216) == 0) y--; l[j] = x; r[j] = y; }
+    for (int j = 0; j < H; j++) { int x = W, y = -1; for (int i = Math.Max(0, j - n); i <= Math.Min(H - 1, j + n); i++) if (l[i] <= r[i]) { if (l[i] < x) x = l[i]; if (r[i] > y) y = r[i]; } sol[j] = Math.Max(0, x - n); sag[j] = y < 0 ? -1 : Math.Min(W - 1, y + n); } }
+  void Bas(Resim r, int k, int ty, int fy) {
     for (int j = 0; j <= r.H; j++) { int hy = r.Y + j + ty; if (hy < 0 || hy >= H) continue; for (int i = 0; i < r.W; i++) { int hx = r.X + i; if (hx < 0 || hx >= W) continue; int q = (hy * W + hx) * 4, s1 = j < r.H ? (j * r.W + i) * 4 : -1, s0 = j > 0 ? ((j - 1) * r.W + i) * 4 : -1;
         long sb = ((s1 < 0 ? 0 : r.P[s1+3]) * (256 - fy) + (s0 < 0 ? 0 : r.P[s0+3]) * fy) * k; if (sb < 32768) continue; int kr = kirp ? a[q+3] : 255; if (kr == 0) continue; sb = sb * kr / 255;
         for (int m = 0; m < 4; m++) { int v = ((s1 < 0 ? 0 : r.P[s1+m]) * (256 - fy) + (s0 < 0 ? 0 : r.P[s0+m]) * fy) * k; if (kr < 255) v = (int)((long)v * kr / 255); a[q+m] = (byte)Math.Min(255, (int)((v * 255L + a[q+m] * (255 * 65536L - sb) + 8355840) / 16711680)); } } } }
@@ -164,7 +183,7 @@ class Pencere : Form {
   float[] Yay(float[] f, int n, bool yatay) { var y = new float[f.Length]; int a1 = yatay ? H : W, b1 = yatay ? W : H, s = yatay ? 1 : W, o = yatay ? W : 1; for (int j = 0; j < a1; j++) { float t = 0; for (int i = -n; i < b1; i++) { if (i + n < b1) t += f[j * o + (i + n) * s]; if (i - n - 1 >= 0) t -= f[j * o + (i - n - 1) * s]; if (i >= 0) y[j * o + i * s] = t / (Math.Min(b1 - 1, i + n) - Math.Max(0, i - n) + 1); } } return y; }
   // Kollar belirmez: yeni duruş belden yukarı doğru açılır. Yüz değişimi göz kırpmaya denk gelir.
   void Kol(string ad, double w) { if (w < .01) return; var r = R[ad].P; var m = ortu[ad]; double esik = 1152 - w * 1162;
-    for (int j = 0; j < H; j++) { int k = (int)(Yum((j / olcek + UST - esik) / 70) * 256); if (k == 0) continue;
+    for (int j = 0; j < H; j++) { int k = (int)(Yum((j / olcek + UST - esik) / (ad == "jest_kalp" ? 36 : 70)) * 256); if (k == 0) continue;
       for (int i = 0; i < W; i++) { int o = m[j * W + i] * k >> 8; if (o == 0) continue; if (o >= 254) o = 256; int q = (j * W + i) * 4; for (int c0 = 0; c0 < 4; c0++) a[q+c0] = (byte)(a[q+c0] + ((r[q+c0] - a[q+c0]) * o >> 8)); } } }
   void Gec(Resim r, double t) { int k = (int)(t * 256); if (k < 3) return; for (int i = 0; i < a.Length; i++) a[i] = (byte)(a[i] + ((r.P[i] - a[i]) * k >> 8)); }
   static double Kar(double x, double y, double t) { return x + (y - x) * t; }
@@ -180,7 +199,7 @@ class Pencere : Form {
     if (anlatiyor) {
       if (hizli > .5 && hizli > yavas * 1.15 && z - vurguAn > .75) { vurguAn = z; if (rs.NextDouble() < .65) yv[2] += 95 + rs.NextDouble() * 50; if (rs.NextDouble() < .5) kasAn = z + .3 + rs.NextDouble() * .4; }
       if (z > hedefAn) { double yon = yp[0] > 0 ? -1 : 1; if (rs.NextDouble() < .42) yon = -yon; yh[0] = yon * (.8 + rs.NextDouble() * 4.0); yh[1] = Rast(7); yh[3] = Rast(.8); hedefAn = z + .9 + Math.Pow(rs.NextDouble(), 1.4) * 2.2; }
-      if (z > jestAn) { if (jest == null && jestler.Length == 0) { jest = "dusunuyor"; jestAn = z + 1.8 + rs.NextDouble(); } else if (jest == null) { var s = jestler.Where(x => x != sonJest).ToArray(); if (s.Length == 0) s = jestler; jest = sonJest = rs.NextDouble() < .12 && sonJest != "dusunuyor" ? "dusunuyor" : s[rs.Next(s.Length)]; jestAn = z + 1.8 + rs.NextDouble() * 1.6; yh[0] = jest == "jest_avuc" ? 3.2 : jest == "jest_sol" ? -3.2 : Rast(2); yh[1] = jest == "jest_avuc" ? 5 : jest == "jest_sol" ? -5 : 0; yv[2] += 80; hedefAn = z + 1.3; } else { jest = null; jestAn = z + (jestler.Length == 0 ? 4 + rs.NextDouble() * 4 : .7 + rs.NextDouble() * 1.4); } }
+      if (z > jestAn) { if (jest == null && jestler.Length == 0) { jest = "dusunuyor"; jestAn = z + 1.8 + rs.NextDouble(); } else if (jest == null) { bool kalpHazir = z - kalpAn > 90 && (mimik == "sakin" || mimik == "mutlu") && rs.NextDouble() < .35; var s = jestler.Where(x => x != sonJest && (x != "jest_kalp" || kalpHazir)).ToArray(); if (s.Length == 0) s = jestler; jest = sonJest = rs.NextDouble() < .12 && sonJest != "dusunuyor" ? "dusunuyor" : s[rs.Next(s.Length)]; jestAn = z + 1.8 + rs.NextDouble() * 1.6; if (jest == "jest_kalp") { kalpAn = z; if (mimik == "sakin") { mimik = "mutlu"; mimikBitis = jestAn; } } yh[0] = jest == "jest_avuc" ? 3.2 : jest == "jest_sol" ? -3.2 : jest == "jest_isaret" ? 2.2 : Rast(2); yh[1] = jest == "jest_avuc" ? 5 : jest == "jest_sol" ? -5 : jest == "jest_isaret" ? 3 : 0; yv[2] += 80; hedefAn = z + 1.3; } else { jest = null; jestAn = z + (jestler.Length == 0 ? 4 + rs.NextDouble() * 4 : .7 + rs.NextDouble() * 1.4); } }
       yh[2] = 0;
     } else if (z > hedefAn) { yh[0] = Rast(1.2); yh[1] = Rast(1.6); yh[3] = Rast(.2); yh[2] = d == "calis" ? 3 : 0; hedefAn = z + 3 + rs.NextDouble() * 3.5; }
     yh[5] = z < kasAn ? 1 : 0; double ek = mimik == "mutlu" ? 1.6 : mimik == "uzgun" ? -1.4 : 0;
@@ -188,32 +207,56 @@ class Pencere : Form {
     double bh = yv[1] + yv[0] * 2.4; yv[4] -= (bh - oncekiHiz) * .9; oncekiHiz = bh;   // saç uçları başın gerisinde kalır, sonra yetişir
     string hedef = anlatiyor ? (jest ?? (jestler.Length == 0 && d == "calis" ? "yaziyor" : null)) : d == "calis" ? "yaziyor" : d == "dusun" ? "dusunuyor" : null;
     string yeniBakis = hedef == "yaziyor" || hedef == "dusunuyor" ? hedef : null; if (yeniBakis != bakis) { bakis = yeniBakis; kirpAn = z; }
-    foreach (var k in poz.Keys.ToList()) { double h; ham.TryGetValue(k, out h); double o1 = h; h = k == hedef ? (poz.All(o => o.Key == k || o.Value <= .001) ? Math.Min(1, h + dt / .2) : h) : Math.Max(0, h - dt / .17);
-      ham[k] = h; poz[k] = Yum(h); } yaz = poz["yaziyor"]; dus = poz["dusunuyor"];
+    // yazma duruşu (klavye) belden yukarı açılır; öbür kollar ara duruştan geçer. Biri bitmeden öteki başlamaz.
+    { double h; ham.TryGetValue("yaziyor", out h); h = hedef == "yaziyor" ? (yol <= 0 ? Math.Min(1, h + dt / .2) : h) : Math.Max(0, h - dt / .17); ham["yaziyor"] = h; poz["yaziyor"] = Yum(h);
+      string yh0 = hedef != null && hedef != "yaziyor" ? hedef : null; if (yh0 != null && yol <= 0 && h <= .001) yolAd = yh0; int n0 = yolAd == null ? 1 : Yol(yolAd).Length; yol = yh0 != null && yh0 == yolAd && h <= .001 ? Math.Min(n0, yol + dt / (n0 < 3 ? .09 : ADIM)) : Math.Max(0, yol - dt / (n0 < 3 ? .09 : ADIM));
+      foreach (var k in poz.Keys.ToList()) if (k != "yaziyor") poz[k] = k == yolAd ? yol / n0 : 0; }
+    // saç yayları: orta kökü, uç ortayı izler
+    sKok = yp[1] + 175 * Math.Sin(yp[0] * Math.PI / 180); for (double k = dt; k > 1e-6; k -= .008) { double u = Math.Min(k, .008); for (int i = 0; i < 4; i++) { double h = i % 2 == 0 ? sKok : sx[i-1]; sv[i] += (SSERT[i] * (h - sx[i]) - 2 * SSON[i] * Math.Sqrt(SSERT[i]) * sv[i]) * u; sx[i] += sv[i] * u; } }
+    yaz = poz["yaziyor"]; dus = Yum(poz["dusunuyor"]);
   }
 
-  static void Ornek(byte[] s, int W, int H, float sx, float sy, int[] o) {
-    int x0 = (int)Math.Floor(sx), y0 = (int)Math.Floor(sy); if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H) { o[0] = o[1] = o[2] = o[3] = 0; return; }
-    int q0 = (y0 * W + x0) * 4, q1 = y0 + 1 < H ? q0 + W * 4 : q0; if ((s[q0+3] | s[q0+7] | s[q1+3] | s[q1+7]) == 0) { o[0] = o[1] = o[2] = o[3] = 0; return; }
-    int fx = (int)((sx - x0) * 256), fy = (int)((sy - y0) * 256), w00 = (256 - fx) * (256 - fy), w10 = fx * (256 - fy), w01 = (256 - fx) * fy, w11 = fx * fy;
-    for (int k = 0; k < 4; k++) o[k] = (s[q0+k]*w00 + s[q0+4+k]*w10 + s[q1+k]*w01 + s[q1+4+k]*w11 + 32768) >> 16; }
+  static uint Ornek(int[] s, int W, int H, float sx, float sy) {
+    int x0 = (int)Math.Floor(sx), y0 = (int)Math.Floor(sy); if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H) return 0;
+    int q0 = y0 * W + x0, q1 = y0 + 1 < H ? q0 + W : q0; uint a = (uint)s[q0], b = (uint)s[q0+1], c = (uint)s[q1], d = (uint)s[q1+1]; if (((a | b | c | d) & 0xFF000000) == 0) return 0; if (a == b && a == c && a == d) return a;
+    uint fx = (uint)((sx - x0) * 256), fy = (uint)((sy - y0) * 256); ulong w00 = (256 - fx) * (256 - fy), w10 = fx * (256 - fy), w01 = (256 - fx) * fy, w11 = fx * fy; const ulong M = 0x000000FF000000FF, Y = 0x0000800000008000;
+    ulong u = Iki(a) * w00 + Iki(b) * w10 + Iki(c) * w01 + Iki(d) * w11 + Y, v = Iki(a >> 8) * w00 + Iki(b >> 8) * w10 + Iki(c >> 8) * w01 + Iki(d >> 8) * w11 + Y; u = (u >> 16) & M; v = (v >> 16) & M;
+    return (uint)u | (uint)(u >> 16) | (uint)v << 8 | (uint)(v >> 32) << 24; }
+  static ulong Iki(uint p) { return (p & 0xFF) | (ulong)(p >> 16 & 0xFF) << 32; }
+  // ust + alt * e / 255, kanal kanal
+  static uint Ust(uint ust, uint alt) { uint e = 255 - (ust >> 24), y = 0; for (int i = 0; i < 32; i += 8) { uint v = (ust >> i & 0xFF) + ((alt >> i & 0xFF) * e + 127) / 255; y |= (v > 255 ? 255 : v) << i; } return y; }
 
-  // Katmanları birleştirir. Gövde tek parça eğilir; baş boynun çevresinde sert döner; yalnız omuzdan sarkan saç uçları esner.
+  static readonly double[] CX = { 322, 328, 345, 380, 410, 432 }, CY = { 372, 388, 418, 449, 466, 476 };
+  static double Cizgi(double[] x, double[] y, double v) { if (v <= x[0]) return y[0]; for (int i = 1; i < x.Length; i++) if (v <= x[i]) return y[i-1] + (y[i]-y[i-1]) * (v-x[i-1]) / (x[i]-x[i-1]); return y[y.Length-1]; }
+  // Bir noktanın ne kadar saç gibi davrandığı: yüz ve saçın üstü 0 (sert döner), kulaktan aşağısı ve yüzün dışı 1 (sarkar).
+  static double SacPay(double x, double y) { double s = y < 372 ? 322 : Cizgi(CY, CX, y), g = Math.Max(y < 372 ? 575 : 864 - s, y < 392 ? 575 : 0), d = Math.Max(s - x, x - g) + Math.Max(0, y - 476) * 1.5; return Yum((y - 290) / 130) * Yum(d / 48); }
+  // Baş boynun çevresinde sert döner; saç kökünden asılı kalır, aşağı doğru sarkar.
+  void Kayma(double x, double y, double co, double si, double tx, double ty, double azalt, out double dx, out double dy) {
+    double h = SacPay(x, y), rx = x - 432, ry = y - 505; double kx = rx * co - ry * si - rx + tx, ky = rx * si + ry * co - ry + ty; if (h <= 0) { dx = kx; dy = ky; return; }
+    double t = Math.Max(0, Math.Min(1, (y - 330) / 390)), yan = Yum((x - 300) / 264), o = sx[0] + (sx[2] - sx[0]) * yan, u = sx[1] + (sx[3] - sx[1]) * yan, k0 = sKok; double ho = (1-t)*(1-t) * k0 + 2*t*(1-t) * o + t*t * u;
+    ho *= azalt * (1 - .15 * Yum((y - 540) / 180));                                       // omuzdaki tutam önlüğe sürtünür, daha az kayar
+    double hy = rx * si + (-175) * (co - 1) + ty; dx = kx + (ho - kx) * h; dy = ky + (hy - ky) * h; }
+  // Katmanlar arkadan öne: arka saç, gövde, baş ve öndeki saç, öndeki el.
   void Birlestir(double z) {
-    double be = yp[3] * Math.PI / 180, bc = Math.Cos(be), bs = Math.Sin(be), ol = 1 / (1 + .0028 * Math.Sin(z / 1.15)), azalt = 1 - .7 * dus, th = yp[0] * azalt * Math.PI / 180, tx = yp[1] * azalt, ty = (Math.Max(-7, Math.Min(12, yp[2])) - zip * 8) * azalt, sac = Math.Max(-8, Math.Min(8, yp[4]));
-    bool onVar = dus > .01; int[] g = new int[4], k = new int[4], o = new int[4]; float os = (float)olcek;
-    for (int j = 0; j < H; j++) { double y = j / olcek + UST, ry = (y - 1152) * ol, w = Yum((655 - y) / 175), co = Math.Cos(-th * w), si = Math.Sin(-th * w), sl = sac * Yum((y - 480) / 210); int h = j * W * 4;
-      for (int i = 0; i < W; i++, h += 4) { double rx = i / olcek - 432, bx = rx * bc + ry * bs + 432, by = -rx * bs + ry * bc + 1152;
-        double gy = by < 262 ? 262 - (262 - by) / .9 : by; Ornek(govde, W, H, (float)(bx * olcek), Math.Min(H - 1, (float)((gy - UST) * olcek)), g);
-        if (y < 745) { double qx = bx - 432 - tx * w - sl, qy = by - 505 - ty * w, hx = 432 + qx * co - qy * si, hy = 505 + qx * si + qy * co; if (hy < 262) hy = 262 - (262 - hy) / .9; Ornek(kafa, W, H, (float)(hx * olcek), (float)((hy - UST) * olcek), k);
-          if (k[3] > 0) { int e = 255 - k[3]; for (int q = 0; q < 4; q++) g[q] = Math.Min(255, k[q] + (g[q] * e + 127) / 255); }
-          if (onVar) { Ornek(onk, W, H, (float)(bx * olcek), (float)((gy - UST) * olcek), o); if (o[3] > 0) { int e = 255 - o[3]; for (int q = 0; q < 4; q++) g[q] = Math.Min(255, o[q] + (g[q] * e + 127) / 255); } } }
-        c[h] = (byte)g[0]; c[h+1] = (byte)g[1]; c[h+2] = (byte)g[2]; c[h+3] = (byte)g[3]; } }
+    double be = yp[3] * Math.PI / 180, bc = Math.Cos(be), bs = Math.Sin(be), ol = 1 / (1 + .0028 * Math.Sin(z / 1.15)), azalt = 1 - .7 * dus, th = yp[0] * azalt * Math.PI / 180, tx = yp[1] * azalt, ty = (Math.Max(-7, Math.Min(12, yp[2])) - zip * 8) * azalt, co = Math.Cos(th), si = Math.Sin(th);
+    // ters kayma seyrek bir ağda hesaplanır, arası doldurulur
+    double enCok = 0; for (int j = 0; j < agH; j++) for (int i = 0; i < agW; i++) { double px = i * AG, py = j * AG + UST, dx = 0, dy = 0, qx = px, qy = py; if (py < 900) for (int n = 0; n < 4; n++) { Kayma(qx, qy, co, si, tx, ty, azalt, out dx, out dy); qx = px - dx; qy = py - dy; } agX[j * agW + i] = dx; agY[j * agW + i] = dy; if (py < 900) enCok = Math.Max(enCok, Math.Max(Math.Abs(dx), Math.Abs(dy))); }
+    bool onVar = onEl; double egim = Math.Abs(bs) * 1160 + Math.Abs(1 - ol) * 1160 + 3; bool gDar = egim < PAYG, sDar = enCok + egim + 24 < PAYS; Array.Clear(c, 0, c.Length);
+    for (int j = 0; j < H; j++) { double y = j / olcek + UST, ry = (y - 1152) * ol; int g0 = gDar ? gSol[j] : 0, g1 = gDar ? gSag[j] : W - 1, s0 = sDar ? sSol[j] : 0, s1 = sDar ? sSag[j] : W - 1; if (y >= 870) { s0 = W; s1 = -1; }
+      int bas = Math.Min(g0, s0), son = Math.Max(g1, s1), h = (j * W + bas) * 4; double rs_ = ry * bs, rc = ry * bc;
+      for (int i = bas; i <= son; i++, h += 4) { double rx = i / olcek - 432, bx = rx * bc + rs_ + 432, by = -rx * bs + rc + 1152; float gx = (float)(bx * olcek), gy = (float)((by - UST) * olcek);
+        uint g = i >= g0 && i <= g1 ? Ornek(gI, W, H, gx, Math.Min(H - 1, gy)) : 0;
+        if (i >= s0 && i <= s1) { double ax = Math.Max(0, Math.Min(agW - 1.001, bx / AG)), ay = Math.Max(0, Math.Min(agH - 1.001, (by - UST) / AG)); int x0 = (int)ax, y0 = (int)ay, q0 = y0 * agW + x0; double fx = ax - x0, fy = ay - y0, w0 = (1-fx)*(1-fy), w1 = fx*(1-fy), w2 = (1-fx)*fy, w3 = fx*fy;
+          double hx = bx - (agX[q0]*w0 + agX[q0+1]*w1 + agX[q0+agW]*w2 + agX[q0+agW+1]*w3), hy = by - (agY[q0]*w0 + agY[q0+1]*w1 + agY[q0+agW]*w2 + agY[q0+agW+1]*w3); if (hy < 262) hy = 262 - (262 - hy) / .9; float fsx = (float)(hx * olcek), fsy = (float)((hy - UST) * olcek);
+          uint k = hy < 745 ? Ornek(kI, W, H, fsx, fsy) : 0;
+          if (k >> 24 == 255) g = k; else { if (g >> 24 < 255) { uint o = Ornek(aI, W, H, fsx, fsy); if (o >> 24 > 0) g = g == 0 ? o : Ust(g, o); } if (k >> 24 > 0) g = Ust(k, g); } }
+        if (onVar) { uint o = Ornek(oI, W, H, gx, gy); if (o >> 24 > 0) g = Ust(o, g); }
+        if (g != 0) { c[h] = (byte)g; c[h+1] = (byte)(g >> 8); c[h+2] = (byte)(g >> 16); c[h+3] = (byte)(g >> 24); } } }
   }
 
   void Kare() {
     double z = sinaZ ?? saat.Elapsed.TotalSeconds; string sk = Program.sekil; bool ses = sk != "k" || Program.acik > .06; if (ses) { double sn = SAN; if (sn - claudeSesi > .3) sesBasAn = sn; claudeSesi = sn; } string kmt = sonKomut; if (kmt != null) { sonKomut = null; mimik = "mutlu"; mimikBitis = (sinaZ ?? saat.Elapsed.TotalSeconds) + 3; yv[2] += 90; } if (ses) sonSes = z; bool konusuyor = z - sonSes < .45;
-    if (z - onceki < (konusuyor || konus > .02 || konusBas >= 0 || poz.Values.Any(v => v > 0 && v < 1) ? .012 : .06)) return;            // konuşurken akıcı, boştayken saniyede ~20 kare
+    if (sinaZ == null && z - onceki < (konusuyor || konus > .02 || konusBas >= 0 || poz.Values.Any(v => v > 0 && v < 1) ? .012 : sv.Any(v => Math.Abs(v) > 12) || !gizli && z > kirpAn - .05 ? .03 : .06)) return;   // konuşurken akıcı; boştayken seyrek, saç ya da göz oynarken biraz sık
     if (konusuyor != hassas) { hassas = konusuyor; if (hassas) { timeBeginPeriod(1); sayac.Interval = 10; } else { timeEndPeriod(1); sayac.Interval = 15; } }
     double dt = Math.Min(.1, z - onceki); onceki = z; Func<double, double> hiz = v => 1 - Math.Exp(-dt * v);
     bool gorun = claudeVar && !elleGizli; if (gorun == gizli) { gizli = !gorun; Visible = !gizli; } if (gizli) { if (z - ustAn > 2) { ustAn = z; SimgeYaz(); } return; }
@@ -222,19 +265,23 @@ class Pencere : Form {
     var ym = yeniMimik; if (ym != null) { yeniMimik = null; mimik = ym; mimikBitis = z + 4; if (ym == "saskin") zip = 1; } if (z > mimikBitis) mimik = "sakin";
     foreach (var k in m.Keys.ToList()) m[k] = Kar(m[k], mimik == k ? 1 : 0, hiz(9)); zip *= Math.Exp(-dt * 6);
     Oyna(z, dt, d, ses, konusuyor);
-    double hac = 0, hy = -1; switch (sk) { case "a": hac = 1; hy = 0; break; case "e": hac = .66; hy = 0; break; case "i": hac = .4; hy = 0; break; case "o": hac = .85; hy = 1; break; case "u": hac = .45; hy = 1; break; }
-    if (sinaZ == null) hac = Program.acik; ac = Kar(ac, hac, hiz(hac > ac ? Program.AC_HIZ : Program.KAPA_HIZ)); if (hac == 0) ac = Math.Max(0, ac - dt * 1.2); if (hy >= 0) yuv = Kar(yuv, hy, hiz(18)); konus = Kar(konus, konusuyor ? 1 : 0, hiz(konusuyor ? 70 : 12));
+    double hac = 0, hy = -1; switch (sk) { case "a": hac = 1; hy = 0; break; case "e": hac = .66; hy = 0; break; case "i": hac = .4; hy = 0; break; case "o": hac = .85; hy = 1; break; case "u": hac = .7; hy = 2; break; }
+    if (sinaZ == null) hac = Program.acik; ac = Kar(ac, hac, hiz(hac > ac ? Program.AC_HIZ : Program.KAPA_HIZ)); if (hac == 0) ac = Math.Max(0, ac - dt * 1.2); if (hy >= 0) yuv = Kar(yuv, hy, hiz(hy == 2 ? 24 : 18)); konus = Kar(konus, konusuyor ? 1 : 0, hiz(konusuyor ? 70 : 12));
 
-    a = govde; Buffer.BlockCopy(R["temel_1"].P, 0, a, 0, a.Length); foreach (var k in poz) Kol(k.Key, k.Value);
-    if (yaz > .9) for (int i = 0; i < 4; i++) Bas(el[i], 1, -Math.Max(0, Math.Sin(z * 10.5 + i * 1.9)) * 5 * olcek);
-    if (dus > .01) { a = onk; Array.Clear(a, 0, a.Length); Bas(R["on_dusunuyor"], 1, 0); double es = 1152 - dus * 1162; for (int j = 0; j < H; j++) { double k = Yum((j / olcek + UST - es) / 70); if (k < 1) for (int i = j * W * 4; i < (j + 1) * W * 4; i++) a[i] = (byte)(a[i] * k); } }
-    a = kafa; Array.Clear(a, 0, a.Length); Bas(R["bas"], 1, 0); kirp = true; Bas(R["kas"], 1, -Math.Max(0, yp[5]) * 7.5 * olcek); Bas(R["y_yaziyor"], bakYaz, 0); Bas(R["y_dusunuyor"], bakDus, 0);
-    foreach (var k in m) Bas(R["y_" + k.Key], k.Value, 0);
-    if (z > kirpAn) { double g = (z - kirpAn) / .2; if (g < 1) { double u = Math.Min(1, 1.6 * (1 - Math.Abs(1 - 2 * g))); if (u > .5) { bakYaz = bakis == "yaziyor" ? 1 : 0; bakDus = bakis == "dusunuyor" ? 1 : 0; } if (u > .5 && m["mutlu"] < .3) { Bas(R["goz0"], 1, 0); Bas(R["goz1"], 1, 0); } } else kirpAn = z + 2.2 + rs.NextDouble() * 3.4; }
-    if (konus > .01) { Bas(R["n_temel_1"], konus, 0); Bas(R["n_yaziyor"], konus * bakYaz, 0); Bas(R["n_dusunuyor"], konus * bakDus, 0); foreach (var k in m) Bas(R["n_" + k.Key], konus * k.Value, 0);
-      int n = (int)Math.Round(Math.Max(0, Math.Min(1, ac)) * 16), j = (int)Math.Round(Math.Max(0, Math.Min(1, yuv)) * 10); double gor = Math.Min(1, ac / .06); double kk = konus * (1 - gor), mim = Math.Min(1, m.Values.Sum()), kd = kk * (1 - mim);   // kapalı ağız: her duruş kendi ağzını kullanır
-      Bas(R["k_temel_1"], kd * Math.Max(0, 1 - bakYaz - bakDus) + kk * (m["mutlu"] + m["saskin"]), 0); Bas(R["k_yaziyor"], kd * bakYaz, 0); Bas(R["k_dusunuyor"], kd * bakDus + kk * m["dusunuyor"], 0); Bas(R["k_uzgun"], kk * m["uzgun"], 0); if (j < 5) Bas(R["a" + n + "_" + j], konus * gor, 0); else Bas(R["o" + n + "_" + j], konus * gor, 0); }
+    double elde = 0; string yeniTaban = "temel_1"; byte[] kaynak = R["temel_1"].P; if (yol > 0 && yolAd != null) { var yl = Yol(yolAd); int b1 = Math.Min(yl.Length - 1, (int)yol); if (yol > b1) { yeniTaban = yl[b1]; kaynak = temiz[yeniTaban]; } else if (b1 > 0) { yeniTaban = yl[b1-1]; kaynak = temiz[yeniTaban]; } elde = b1 == yl.Length - 1 && yol > b1 ? 1 : 0; }
+    string yt = yeniTaban + "|" + yaz.ToString("R"); bool yeniTb = yt != tabanAd; if (yeniTb) { tabanAd = yt; a = taban; Buffer.BlockCopy(kaynak, 0, a, 0, a.Length); Kol("yaziyor", yaz); }
+    string gy = yt; var pr = new int[8]; if (yaz > .9) for (int i = 0; i < 4; i++) { double dy = -Math.Max(0, Math.Sin(z * 10.5 + i * 1.9)) * 5 * olcek; int ty = (int)Math.Floor(dy); pr[i*2] = ty; pr[i*2+1] = (int)((dy - ty) * 256); gy += "|" + ty + "," + pr[i*2+1]; }
+    if (gy != govdeAd) { govdeAd = gy; a = govde; Buffer.BlockCopy(taban, 0, a, 0, a.Length); if (yaz > .9) for (int i = 0; i < 4; i++) Bas(el[i], 256, pr[i*2], pr[i*2+1]); Buffer.BlockCopy(govde, 0, gI, 0, govde.Length); if (yeniTb) Kapla(gI, gSol, gSag, PAYG); }
+    onEl = elde > 0 && yolAd == "dusunuyor"; if (onEl && onkElde != elde) { onkElde = elde; a = onk; Array.Clear(a, 0, a.Length); Bas(R["on_dusunuyor"], elde, 0); Buffer.BlockCopy(onk, 0, oI, 0, onk.Length); }
+    isler.Clear(); kirp = false; Ekle(R["bas"], 1, 0); kirp = true; Ekle(R["kas"], 1, -Math.Max(0, yp[5]) * 7.5 * olcek); Ekle(R["y_yaziyor"], bakYaz, 0); Ekle(R["y_dusunuyor"], bakDus, 0);
+    foreach (var k in m) Ekle(R["y_" + k.Key], k.Value, 0);
+    if (z > kirpAn) { double g = (z - kirpAn) / .2; if (g < 1) { double u = Math.Min(1, 1.6 * (1 - Math.Abs(1 - 2 * g))); if (u > .5) { bakYaz = bakis == "yaziyor" ? 1 : 0; bakDus = bakis == "dusunuyor" ? 1 : 0; } if (u > .5 && m["mutlu"] < .3) { Ekle(R["goz0"], 1, 0); Ekle(R["goz1"], 1, 0); } } else kirpAn = z + 2.2 + rs.NextDouble() * 3.4; }
+    if (konus > .01) { Ekle(R["n_temel_1"], konus, 0); Ekle(R["n_yaziyor"], konus * bakYaz, 0); Ekle(R["n_dusunuyor"], konus * bakDus, 0); foreach (var k in m) Ekle(R["n_" + k.Key], konus * k.Value, 0);
+      int n = (int)Math.Round(Math.Max(0, Math.Min(1, ac)) * 16), j = (int)Math.Round(Math.Max(0, Math.Min(2, yuv)) * 10); double gor = ac > .035 ? 1 : 0; double kk = konus * (1 - gor), mim = Math.Min(1, m.Values.Sum()), kd = kk * (1 - mim);   // kapalı ağız: her duruş kendi ağzını kullanır
+      Ekle(R["k_temel_1"], kd * Math.Max(0, 1 - bakYaz - bakDus) + kk * (m["mutlu"] + m["saskin"]), 0); Ekle(R["k_yaziyor"], kd * bakYaz, 0); Ekle(R["k_dusunuyor"], kd * bakDus + kk * m["dusunuyor"], 0); Ekle(R["k_uzgun"], kk * m["uzgun"], 0); if (j < 5) Ekle(R["a" + n + "_" + j], konus * gor, 0); else { if (j < 16) Ekle(R["o" + n + "_" + j], konus * gor, 0); if (j > 12) Ekle(R["u" + n + "_" + j], konus * gor * Math.Max(0, Math.Min(1, (yuv * 10 - 12.5) / 3)), 0); } }
 
+    bool ayni = isler.Count == onceIs.Count; for (int i = 0; ayni && i < isler.Count; i++) { Is x = isler[i], y = onceIs[i]; ayni = x.R == y.R && x.K == y.K && x.Ty == y.Ty && x.Fy == y.Fy && x.Kirp == y.Kirp; }
+    if (!ayni) { a = kafa; Array.Clear(a, 0, a.Length); foreach (var x in isler) { kirp = x.Kirp; Bas(x.R, x.K, x.Ty, x.Fy); } Buffer.BlockCopy(kafa, 0, kI, 0, kafa.Length); var gec = onceIs; onceIs = isler; isler = gec; }
     kirp = false; a = govde; Birlestir(z);
     Marshal.Copy(c, 0, bit, c.Length); var yer = new NOKTA(Left, Top); var boy = new NOKTA(W, H); var sifir = new NOKTA(0, 0); var kr = new KARISIM { Alfa = 255, Bicim = 1 }; UpdateLayeredWindow(Handle, IntPtr.Zero, ref yer, ref boy, dc, ref sifir, 0, ref kr, 2);
     if (kayit != null && z > kayitAn) { using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(kayit, ImageFormat.Png); kayit = null; }
@@ -247,6 +294,9 @@ class Pencere : Form {
       for (int i = 0; i < 900; i++) { sinaZ += .0167; if (i == 330 || i == 820) durum = "calis"; if (i == 640) durum = "dusun"; if (i % 6 == 0) { bool sus = i < 60 || i > 780 || i % 240 > 215; Program.sekil = sus ? "k" : hece[rs.Next(6)]; Program.guc = (float)(.45 + rs.NextDouble() * .55); } sw.Restart(); Kare(); sure += sw.Elapsed.TotalMilliseconds; kare++;
         if (i % 9 == 0 || (poz.Values.Any(v => v > 0 && v < 1) && i % 3 == 0)) using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(Path.Combine(k, (no++).ToString("000") + ".png"), ImageFormat.Png); }
       File.WriteAllText(Path.Combine(k, "sure.txt"), (sure / kare).ToString("0.00") + " ms/kare, " + W + "x" + H + ", jest: " + string.Join(",", jestler)); Close(); return; }
+    if (k.EndsWith("jestler")) { foreach (var p in jestler.Concat(new[] { "dusunuyor" })) { int no = 0; for (int i = 0; i < 46; i++) { sinaZ += .0167; kirpAn = sinaZ.Value + 9; konusBas = 1; jest = i < 26 ? p : null; jestAn = hedefAn = sinaZ.Value + 9; vurguAn = sinaZ.Value; sonSes = sinaZ.Value; Program.sekil = "k"; Kare(); if (i % 2 == 0) using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(Path.Combine(k, p + "_" + (no++).ToString("00") + ".png"), ImageFormat.Png); } } Close(); return; }
+    if (k.EndsWith("sac")) { int no = 0; for (int i = 0; i < 150; i++) { sinaZ += .0167; kirpAn = hedefAn = jestAn = sinaZ.Value + 9; vurguAn = sinaZ.Value; konusBas = 1; sonSes = sinaZ.Value; yh[0] = i < 10 ? 0 : i < 60 ? 4.8 : i < 105 ? -4.8 : 0; yh[1] = i < 10 ? 0 : i < 60 ? 7 : i < 105 ? -7 : 0; Program.sekil = "k"; Kare(); if (i % 3 == 0) using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(Path.Combine(k, (no++).ToString("00") + ".png"), ImageFormat.Png); } Close(); return; }
+    if (k.EndsWith("agizlar")) { int no = 0; konus = 1; foreach (var sk in new[] { "a", "u", "o", "u", "i", "u", "k" }) for (int i = 0; i < 12; i++) { sinaZ += .0167; kirpAn = sinaZ.Value + 9; hedefAn = jestAn = sinaZ.Value + 9; vurguAn = sinaZ.Value; Program.sekil = sk; Kare(); using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(Path.Combine(k, (no++).ToString("00") + "_" + sk + ".png"), ImageFormat.Png); } Close(); return; }
     if (k.EndsWith("gecis")) { int no = 0; Action<string, string, int> ad = (d, sk, n) => { for (int i = 0; i < n; i++) { sinaZ += .034; durum = d; oncekiDurum = d; kirpAn = sinaZ.Value + 9; Program.sekil = sk; Kare(); if (no < 120) using (var b = new Bitmap(W, H, W * 4, PixelFormat.Format32bppPArgb, bit)) b.Save(Path.Combine(k, (no++).ToString("00") + ".png"), ImageFormat.Png); } };
       foreach (var d in new[] { "bos", "calis", "dusun" }) { durum = d; oncekiDurum = d; for (int i = 0; i < 60; i++) { sinaZ += .1; kirpAn = sinaZ.Value + 9; Program.sekil = "k"; Kare(); } ad(d, "k", 1); ad(d, "a", 4); ad(d, "k", 2); ad(d, "o", 4); ad(d, "i", 3); ad(d, "k", 26); } Close(); return; }
     foreach (var d in new[] { "bos", "calis", "dusun" }) foreach (var mm in new[] { "sakin", "mutlu", "saskin", "uzgun" }) foreach (var sk in new[] { "-", "k", "i", "a", "o", "u" }) {

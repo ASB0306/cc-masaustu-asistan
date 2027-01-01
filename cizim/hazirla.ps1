@@ -1,4 +1,4 @@
-﻿# Çizimlerin arka planını saydam yapar, baş, kaş, ağız ve kolları katmanlara ayırır; sonuç katman klasörüne yazılır.
+﻿# Çizimlerin arka planını saydam yapar, saç, baş, gövde, kaş, ağız ve kolları katmanlara ayırır; sonuç katman klasörüne yazılır.
 $k = Split-Path -Parent $MyInvocation.MyCommand.Path
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Drawing.Drawing2D; using System.Drawing.Text; using System.IO; using System.Runtime.InteropServices;
@@ -31,17 +31,37 @@ public static class Cizim {
     var g = Genis(k, 1, true); bas = Genis(g, 1, false); for (int i = 0; i < n; i++) if (k[i]) bas[i] = true; else if (al[i] < 20 || i >= 730*W || i % W < 190 || i % W > 670) bas[i] = false; basRgb = (byte[])p.Clone(); }
   static bool[] Genis(bool[] k, int r, bool ac) { int n = W*H; var y = new bool[n]; for (int i = 0; i < n; i++) y[i] = !ac; for (int j = r; j < H-r; j++) for (int x = r; x < W-r; x++) { bool s = !ac; for (int dy = -r; dy <= r && s == !ac; dy++) for (int dx = -r; dx <= r; dx++) if (dx*dx+dy*dy <= r*r+1 && k[(j+dy)*W+x+dx] == ac) { s = ac; break; } y[j*W+x] = s; } return y; }
   // Başın kenarındaki bandı en yakın gövde pikseliyle doldurur; bandın içi (hiç görünmeyen yer) olduğu gibi kalır.
-  static bool[] on; public static string On() { if (on == null) return null; int say = 0; for (int i = 0; i < W*H; i++) { if (on[i]) say++; else p[i*4+3] = 0; } Console.WriteLine("  basin onunde kalan piksel: " + say); return say < 300 ? null : Png(BX, BY, BW, BH); } static bool[] ek; static byte[] dolguRgb, dolguAl; static void GovdeDoldur(byte[] al, string f) { var m = Genis(bas, 5, true); int n = W*H; on = null; if (dolguRgb != null) { var o = new bool[n]; bool var_ = false; if (f.Contains("dusun")) for (int i = 464*W; i < n; i++) if (m[i] && al[i] > 0 && Isik(i) > 105 && (i%W > 352 || i/W > 688) && Math.Abs(p[i*4]-basRgb[i*4]) + Math.Abs(p[i*4+1]-basRgb[i*4+1]) + Math.Abs(p[i*4+2]-basRgb[i*4+2]) > 75) { o[i] = true; var_ = true; } if (var_) { o = Genis(Genis(o, 2, true), 1, false); o = Genis(Genis(o, 2, false), 2, true); on = o; }
-      for (int i = 0; i < n; i++) if ((m[i] || ek[i] && !f.Contains("dusun")) && !(on != null && on[i])) { al[i] = dolguAl[i]; for (int c = 0; c < 3; c++) p[i*4+c] = dolguRgb[i*4+c]; } return; } var kay = new int[n]; var u = new int[n]; var q = new Queue<int>(); for (int i = 0; i < n; i++) { u[i] = -1; if (!m[i]) { int x = i%W, y = i/W; bool sinir = false; foreach (int j in new[]{ x>0?i-1:-1, x<W-1?i+1:-1, i-W, i+W }) if (j >= 0 && j < n && m[j]) sinir = true; if (sinir) { u[i] = 0; kay[i] = i; q.Enqueue(i); } } }
+  // Düşünen çizimde saçın önünde duran kol ve yen (elle çıkarılmış sınır)
+  static readonly double[][] KOL = { new double[]{327,645}, new double[]{337,644.5}, new double[]{338.5,651}, new double[]{344,637}, new double[]{352,616}, new double[]{354,600}, new double[]{357,566}, new double[]{361,540}, new double[]{420,540}, new double[]{420,745}, new double[]{269,745}, new double[]{277,726}, new double[]{303,684} };
+  static bool Icinde(double[][] k, double x, double y) { bool ic = false; for (int a = 0, b = k.Length-1; a < k.Length; b = a++) if ((k[a][1] > y) != (k[b][1] > y) && x < (k[b][0]-k[a][0]) * (y-k[a][1]) / (k[b][1]-k[a][1]) + k[a][0]) ic = !ic; return ic; }
+  static bool Dus(string f) { return Path.GetFileNameWithoutExtension(f) == "dusunuyor"; }
+  // Çeneye giden elin üstü: yüzün önünde kalır
+  static readonly double[][] EL = { new double[]{361,548}, new double[]{361,512}, new double[]{366,502}, new double[]{378,491}, new double[]{402,457}, new double[]{408,455}, new double[]{445,459.5}, new double[]{452,466}, new double[]{471,482}, new double[]{470,489.5}, new double[]{462,491}, new double[]{447,487.5}, new double[]{452,500}, new double[]{462,517}, new double[]{463,532}, new double[]{457,562}, new double[]{440,602}, new double[]{420,622}, new double[]{361,622} };
+  // Saçsız gövde: boyun, yaka ve omuzlar bütün duruşlarda buradan gelir. Boyun, baş oynayınca boşluk kalmasın diye çenenin altına doğru uzar.
+  static void SacsizAl(byte[] al) { double[] cx = {322,328,345,380,410,432,455,487,518,534,546}, cy = {372,388,418,449,466,476,466,449,418,388,372}; var es = (byte[])p.Clone(); var ea = (byte[])al.Clone();
+    for (int y = 0; y < 500; y++) for (int x = 0; x < W; x++) { int i = y*W+x; bool boyun = x >= 379 && x <= 486; double cene = boyun ? Cizgi(cx, cy, x) + 6 : 0;
+      if (boyun && y >= 425) { if (y < cene) { int j = (int)Math.Ceiling(cene)*W+x; al[i] = ea[j]; for (int c = 0; c < 3; c++) p[i*4+c] = es[j*4+c]; } } else if (y < 462) al[i] = 0; }
+    dolguRgb = (byte[])p.Clone(); dolguAl = (byte[])al.Clone(); }
+  // Omuzların arkasına düşen saçın tamamı
+  public static string Arka(string f) { Poz(f, false); return Png(150, 60, 560, 800); }
+  static bool[] on; public static string On() { if (on == null) return null; int say = 0; for (int i = 0; i < W*H; i++) { if (on[i]) say++; else p[i*4+3] = 0; } Console.WriteLine("  basin onunde kalan piksel: " + say); return say < 300 ? null : Png(BX, BY, BW, BH); } static bool[] ek; static byte[] dolguRgb, dolguAl; static void GovdeDoldur(byte[] al, string f) { var m = Genis(bas, 5, true); int n = W*H; on = null; if (dolguRgb != null) { var o = new bool[n]; bool var_ = false; if (Dus(f)) for (int i = 464*W; i < n; i++) if (m[i] && al[i] > 0 && Isik(i) > 105 && (i%W > 352 || i/W > 688) && Math.Abs(p[i*4]-basRgb[i*4]) + Math.Abs(p[i*4+1]-basRgb[i*4+1]) + Math.Abs(p[i*4+2]-basRgb[i*4+2]) > 75) { o[i] = true; var_ = true; } if (var_) { o = Genis(Genis(o, 2, true), 1, false); o = Genis(Genis(o, 2, false), 2, true); for (int i = 540*W; i < 745*W; i++) if (al[i] > 0 && Icinde(KOL, i%W, i/W)) o[i] = true; for (int i = 450*W; i < 625*W; i++) if (al[i] > 0 && Icinde(EL, i%W, i/W)) o[i] = true; on = o; }
+      for (int i = 0; i < n; i++) if ((m[i] || i%W > 190 && i%W < 670 && i/W < 562 || !Dus(f) && i%W > 225 && i%W < 380 && i/W < 735) && !(on != null && on[i])) { al[i] = dolguAl[i]; for (int c = 0; c < 3; c++) p[i*4+c] = dolguRgb[i*4+c]; } return; } var kay = new int[n]; var u = new int[n]; var q = new Queue<int>(); for (int i = 0; i < n; i++) { u[i] = -1; if (!m[i]) { int x = i%W, y = i/W; bool sinir = false; foreach (int j in new[]{ x>0?i-1:-1, x<W-1?i+1:-1, i-W, i+W }) if (j >= 0 && j < n && m[j]) sinir = true; if (sinir) { u[i] = 0; kay[i] = i; q.Enqueue(i); } } }
     while (q.Count > 0) { int i = q.Dequeue(); if (u[i] >= 26) continue; int x = i%W, y = i/W; foreach (int j in new[]{ i-W, i+W, x>0?i-1:-1, x<W-1?i+1:-1 }) if (j >= 0 && j < n && m[j] && u[j] < 0) { u[j] = u[i]+1; kay[j] = kay[i]; q.Enqueue(j); } }
     var es = (byte[])p.Clone(); var ea = (byte[])al.Clone(); for (int i = 0; i < n; i++) if (m[i] && u[i] > 0) { int s = kay[i], y = i/W, x = i%W; al[i] = ea[s]; for (int c = 0; c < 3; c++) p[i*4+c] = es[s*4+c]; // çene altı: boyun gölgesi
-        if (x > 368 && x < 497 && y < 500 && y > 380) { int g = (x > 385 && x < 480 ? 492 : 480)*W+x; for (int c = 0; c < 3; c++) p[i*4+c] = es[g*4+c]; al[i] = 255; } } // saç uçlarının formanın üstünde kalan ince izleri
+        if (x > 368 && x < 497 && y < 500 && y > 380) { int g = x > 384 && x < 481 ? 492*W + Math.Max(400, Math.Min(464, x)) : 480*W+x; for (int c = 0; c < 3; c++) p[i*4+c] = es[g*4+c]; al[i] = 255; } } // saç uçlarının formanın üstünde kalan ince izleri
+      // boyun ve yaka kenarında baş katmanının örtmediği ince bant çizimin aslı gibi kalır
+      for (int y = 440; y < 524; y++) for (int x = 352; x < 510; x++) { int i = y*W+x; if (m[i] && (y >= 462 && !bas[i] || Isik(i) < 110 && (x < 384 || x > 481))) { al[i] = ea[i]; for (int c = 0; c < 3; c++) p[i*4+c] = es[i*4+c]; } }
       for (int y = 640; y < 730; y++) for (int x = 338; x < 366; x++) { int i = y*W+x, s0 = y*W+368; double fark = 0; for (int c = 0; c < 3; c++) fark += p[s0*4+c] - p[i*4+c]; bool cizgi = false; for (int k = -9; k <= 9 && !cizgi; k += 9) { } if (x > 340 && Math.Abs(fark) > 14) for (int c = 0; c < 3; c++) p[i*4+c] = p[s0*4+c]; else if (fark > 60 && !m[i]) { int u1 = 0; for (int k = 3; k <= 6; k++) { if (Isik(i-k*W) > Isik(i)+25) u1++; if (Isik(i+k*W) > Isik(i)+25) u1++; } if (u1 >= 6) for (int c = 0; c < 3; c++) p[i*4+c] = p[(i-5*W)*4+c]; } }
       dolguRgb = (byte[])p.Clone(); ek = new bool[n]; for (int y = 640; y < 730; y++) for (int x = 338; x < 366; x++) ek[y*W+x] = true; dolguAl = (byte[])al.Clone(); }
   static readonly double[][] KAS = { new double[]{326,345,360,375,390,403}, new double[]{283,274.5,270,269,271,276}, new double[]{458,469,483,498,511,531}, new double[]{275.5,270,268.7,270,273,279.5} };
   static double KasUzak(int x, int y) { for (int k = 0; k < 4; k += 2) if (x >= KAS[k][0]-1 && x <= KAS[k][5]+1) return y - Cizgi(KAS[k], KAS[k+1], x); return 99; }
   // Kaşsız baş: kaşın altındaki saç ve ten, kaşın yukarıda olduğu "şaşkın" çizimden alınır. Kaş ayrı katmandır.
   static byte[] saskin; public static void Saskin(string f) { Ac(f); saskin = (byte[])p.Clone(); }
+  // Baş katmanında yalnız öndekiler kalır: yüz, üst saç, omuzdan sarkan tutam ve yakanın önündeki ince tel. Gerisi arka saç katmanından görünür.
+  static double On_(int x, int y) { if (y <= 412) return 1; double[] cx = {322,328,345,380,410,432,455,487,518,534,546}, cy = {372,388,418,449,466,476,466,449,418,388,372}; double a = 1 - Math.Min(1, (y-455)/30.0);
+    if (x >= 322 && x <= 546 && y <= Cizgi(cx, cy, x) + 3) return 1; // çenenin altındaki saç boynun arkasındadır; yalnız öndeki iki ince tel kalır
+    double ss = Cizgi(new double[]{412,440,500,545,600}, new double[]{331,340,350,350,352}, y), tl = Cizgi(new double[]{412,440,500,540,570}, new double[]{540,534,522,505,500}, y); if (x >= tl-3 && x <= tl+11 && y < 478) return Math.Min(1, Math.Min(x-tl+4, tl+12-x)/2.0);
+    if (x > ss && x < 540 || x > 352 && x < 400 && y > 484 && dolguRgb[(y*W+x)*4+1] < 150) return 0; if (y <= 455) return 1; double sol = Cizgi(new double[]{455,540,620,760}, new double[]{312,290,270,268}, y), t = Math.Min(1, Math.Max(0, (x-sol)/6.0)) * Math.Min(1, Math.Max(0, (380-x)/3.0)); return Math.Max(a, t); }
   static string BasPng(bool kasMi) { var t = (byte[])p.Clone(); p = (byte[])basRgb.Clone();
     if (kasMi) { Array.Clear(p, 0, p.Length); for (int y = 255; y < 295; y++) for (int x = 320; x < 536; x++) { double top = 0; for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) { double fx = x+(sx+.5)/4-.5, fy = y+(sy+.5)/4-.5; for (int k = 0; k < 4; k += 2) { double x0 = KAS[k][0], x1 = KAS[k][5]; if (fx < x0 || fx > x1) continue; double q = (fx-x0)/(x1-x0); if (k == 0) q = 1-q; double kal = 3.1 * Math.Pow(Math.Min(1, q/.12), .7) * Math.Pow(Math.Max(0, 1-q), .55); if (Math.Abs(fy - Cizgi(KAS[k], KAS[k+1], fx)) < kal) top++; } }
           int i = (y*W+x)*4; p[i] = 56; p[i+1] = 58; p[i+2] = 74; p[i+3] = (byte)(top/16*225 * Math.Max(0, Math.Min(1, Math.Min(x-336, 522-x)/10.0))); } }
@@ -49,18 +69,18 @@ public static class Cizim {
       int[,] kay = new int[2,2]; for (int yan = 0; yan < 2; yan++) for (int alt = 0; alt < 2; alt++) { double en = 1e18; int x0 = yan == 0 ? 338 : 455, x1 = yan == 0 ? 412 : 528, y0 = alt == 0 ? 243 : 279, y1 = alt == 0 ? 254 : 290; for (int k = -7; k <= 7; k++) { double h = 0; for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) for (int c = 0; c < 3; c++) { int f = basRgb[(y*W+x)*4+c] - saskin[(y*W+x+k)*4+c]; h += f*f; } if (h < en) { en = h; kay[yan,alt] = k; } } }
       Console.WriteLine("sac kaymasi sol " + kay[0,0] + "/" + kay[0,1] + " sag " + kay[1,0] + "/" + kay[1,1]);
       for (int y = 255; y < 295; y++) for (int x = 336; x < 522; x++) { double u = KasUzak(x, y); if (Math.Abs(u) > 6.5) continue; int yan = x < 430 ? 0 : 1; double kr = Math.Max(0, Math.Min(1, ((u < 0 ? 5.2 : 6.3)-Math.Abs(u))/1.4)) * Math.Max(0, Math.Min(1, Math.Min(x-338, 520-x)/7.0)), w = Math.Max(0, Math.Min(1, (y-254)/25.0)), kx = kay[yan,0]*(1-w) + kay[yan,1]*w; int k0 = (int)Math.Floor(kx); double kf = kx-k0; int i = (y*W+x)*4, s = (y*W+x+k0)*4; for (int c = 0; c < 3; c++) p[i+c] = (byte)(p[i+c]*(1-kr) + (saskin[s+c]*(1-kf) + saskin[s+4+c]*kf)*kr); }
-      var ic = Genis(bas, 1, false); for (int i = 0; i < W*H; i++) { int e = p[i*4+3]; p[i*4+3] = (byte)(!bas[i] ? 0 : ic[i] || e < 250 ? e : 170); } }
+      var ic = Genis(bas, 1, false); for (int i = 0; i < W*H; i++) { int e = p[i*4+3]; p[i*4+3] = (byte)(!bas[i] ? 0 : (ic[i] || e < 250 ? e : 170) * On_(i%W, i/W)); } }
     string so = Png(BX, BY, BW, BH); p = t; return so; }
   public static string Bas() { return BasPng(false); } public static string Kas() { return BasPng(true); }
 
   public static string Poz(string f, bool masa) {
-    Ac(f); if (temel == null) temel = (byte[])ham.Clone(); Dugme(543, 936); if (f.Contains("temel")) Dugme(548, 1076); if (f.Contains("dusun")) Dugme(543, 1083); int n = W*H; var bos = new bool[n]; var q = new Queue<int>();
+    Ac(f); if (temel == null) temel = (byte[])ham.Clone(); if (!Dus(f)) Dugme(543, 936); if (f.Contains("temel") || f.Contains("jest_") || f.Contains("sacsiz") || Path.GetFileName(f).StartsWith("ara") && !f.Contains("dusun")) Dugme(548, 1076); if (Dus(f)) Dugme(543, 1083); int n = W*H; var bos = new bool[n]; var q = new Queue<int>();
     Func<int,bool> zemin = i => { int l = Isik(i), y = i / W; if (masa && y > 1028) return Renk(i) < 32 && l > 140; if (masa && y > 1000) return Renk(i) < 12 && l > 203; return Renk(i) < 12 && l > 203 && l < 236; };
     Action<int> ekle = i => { if (!bos[i] && zemin(i)) { bos[i] = true; q.Enqueue(i); } };
     int e = 4; // resim kenarındaki ince çerçeve
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (y < e || ((x < e || x >= W-e) && (y < H-e || masa)) || (masa && y >= H-e && (x < 140 || x > 730)) || (masa && y > 1019 && y < 1031 && (x < 143 || x > 724))) { int i = y*W+x; if (!bos[i]) { bos[i] = true; q.Enqueue(i); } }
     // saç tutamları arasında kalan küçük boşluklar
-    for (int y = 90; y < 545; y++) for (int x = 200; x < 660; x++) { if (x > 330 && x < 545 || x < 602 && x > 500 && y > 500) continue; int i = y*W+x; if (Renk(i) < 7 && Isik(i) > 210 && Isik(i) < 228) ekle(i); }
+    if (!f.Contains("sacsiz")) for (int y = 90; y < 545; y++) for (int x = 200; x < 660; x++) { if (x > 330 && x < 545 || x < 602 && x > 500 && y > 500) continue; int i = y*W+x; if (Renk(i) < 7 && Isik(i) > 210 && Isik(i) < 228) ekle(i); }
     while (q.Count > 0) { int i = q.Dequeue(), x = i % W, y = i / W; if (x > 0) ekle(i-1); if (x < W-1) ekle(i+1); if (y > 0) ekle(i-W); if (y < H-1) ekle(i+W); }
     var al = new byte[n]; for (int i = 0; i < n; i++) al[i] = (byte)(bos[i] ? 0 : 255);
     for (int y = 2; y < H-2; y++) for (int x = 2; x < W-2; x++) { int i = y*W+x; if (bos[i]) continue; bool kenar = false;
@@ -72,7 +92,7 @@ public static class Cizim {
     for (int i = 0; i < n; i++) if (al[i] < 40 && al[i] > 0) { bool k = false; int x = i % W; foreach (int j in new[]{ x>0?i-1:-1, x<W-1?i+1:-1, i-W, i+W }) if (j >= 0 && j < n && al[j] >= 40) k = true; if (!k) al[i] = 0; }
     int s = 0; for (int i = 0; i < n; i++) { p[i*4+3] = al[i]; if (al[i] == 0) s++; }
     for (int y = H-7; y < H; y++) for (int x = 0; x < W; x++) { int i = y*W+x, k0 = (H-8)*W+x; al[i] = al[k0]; for (int c = 0; c < 3; c++) p[i*4+c] = p[k0*4+c]; }   // resmin alt kenarindaki ince cerceve
-    if (bas == null) BasBul(al); GovdeDoldur(al, f); for (int i = 0; i < n; i++) p[i*4+3] = al[i];
+    if (bas == null) BasBul(al); if (f.Contains("sacsiz")) { SacsizAl(al); return null; } if (!f.Contains("sac_arka")) GovdeDoldur(al, f); for (int i = 0; i < n; i++) p[i*4+3] = al[i];
     Console.WriteLine(Path.GetFileName(f) + " saydam %" + (100*s/n)); return Png(0,0,W,H);
   }
   public static string Parca(string f, int x, int y, int w, int h) { Ac(f); return Png(x,y,w,h); }
@@ -98,10 +118,13 @@ public static class Cizim {
 $r = [ordered]@{}
 [Cizim]::Saskin("$k\saskin.jpg")
 $jest = @(Get-ChildItem "$k\jest_*.jpg" | ForEach-Object BaseName)
-foreach ($a in @('temel_1','yaziyor','dusunuyor') + $jest) { $r[$a] = [Cizim]::Poz((Get-ChildItem $k "$a.*")[0].FullName, $a -eq 'yaziyor'); if ($a -eq 'temel_1') { $r['bas'] = [Cizim]::Bas(); $r['kas'] = [Cizim]::Kas() } else { $o = [Cizim]::On(); if ($o) { $r["on_$a"] = $o } } }
+[void][Cizim]::Poz("$k\temel_1.jpg", $false); [void][Cizim]::Poz("$k\govde_sacsiz.jpg", $false)   # başın yeri, sonra saçsız gövde
+$ara = @(Get-ChildItem "$k\ara*_*.jpg" | ForEach-Object BaseName)
+foreach ($a in @('temel_1','yaziyor','dusunuyor') + $jest + $ara) { $r[$a] = [Cizim]::Poz((Get-ChildItem $k "$a.*")[0].FullName, $a -eq 'yaziyor'); if ($a -eq 'temel_1') { $r['bas'] = [Cizim]::Bas(); $r['kas'] = [Cizim]::Kas() } else { $o = [Cizim]::On(); if ($o) { $r["on_$a"] = $o } } }
+$r['arka'] = [Cizim]::Arka("$k\sac_arka.jpg")
 foreach ($a in 'temel_1','kapali','mutlu','saskin','uzgun','dusunuyor','yaziyor') { $r["y_$a"] = [Cizim]::Parca((Get-ChildItem $k "$a.*")[0].FullName, 312, 230, 244, 226) }
 foreach ($a in @('temel_1','yaziyor','dusunuyor','mutlu','saskin','uzgun') + $jest) { $r["n_$a"] = [Cizim]::Agizsiz("$k\$a.jpg") }
-foreach ($a in 'temel_1','yaziyor','dusunuyor','uzgun') { $r["k_$a"] = [Cizim]::Agiz("$k\$a.jpg") }; foreach ($a in 'a','o') { $r["m_$a"] = [Cizim]::Agiz("$k\agiz_$a.jpg") }
+foreach ($a in 'temel_1','yaziyor','dusunuyor','uzgun') { $r["k_$a"] = [Cizim]::Agiz("$k\$a.jpg") }; foreach ($a in 'a','o','u') { $r["m_$a"] = [Cizim]::Agiz("$k\agiz_$a.jpg") }
 # aynı katmanlar masaüstü penceresi için dosya olarak
 $kt = "$k\katman"; New-Item -ItemType Directory -Force $kt | Out-Null
 foreach ($a in $r.Keys) { [IO.File]::WriteAllBytes("$kt\$a.png", [Convert]::FromBase64String($r[$a].Substring(22))) }

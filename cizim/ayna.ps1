@@ -9,3 +9,5 @@ public static class Ayna { static byte[] Ac(string f, out int w, out int h) { us
 "@
 [Ayna]::Yap("$k\temel_1.jpg", "$k\jest_avuc.jpg", "$k\jest_sol.jpg", 0)
 [Ayna]::Yap("$k\jest_avuc.jpg", "$k\jest_avuc.jpg", "$k\jest_iki_el.jpg", 0)
+# aynı hareketlerin ara duruşları
+foreach ($a in 'ara1', 'ara', 'ara3') { if (Test-Path "$k\${a}_avuc.jpg") { [Ayna]::Yap("$k\temel_1.jpg", "$k\${a}_avuc.jpg", "$k\${a}_sol.jpg", 0); [Ayna]::Yap("$k\${a}_avuc.jpg", "$k\${a}_avuc.jpg", "$k\${a}_iki_el.jpg", 0) } }
